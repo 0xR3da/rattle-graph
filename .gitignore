@@ -1,0 +1,17 @@
+# OS and editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Future build, cache, and verification artifacts
+target/
+build/
+dist/
+.cache/
+*.log
+*.profraw
+*.profdata
