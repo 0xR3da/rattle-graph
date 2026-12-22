@@ -15,3 +15,5 @@ dist/
 *.log
 *.profraw
 *.profdata
+__pycache__/
+*.pyc

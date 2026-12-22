@@ -4,13 +4,29 @@ Thank you for your interest in `rattle-graph`. This repository is an independent
 
 ## What Contributions Are Helpful Right Now
 
-Until the core contracts stabilize and upstream [Rattle](https://github.com/anthropics/rattle) integration begins, we are focusing strictly on documentation and mathematical rigor rather than runnable code. The highest-value contributions are:
+Until the core contracts stabilize and upstream [Rattle](https://github.com/anthropics/rattle) integration begins, we are focusing on documentation and mathematical rigor. The one piece of runnable code is the Python reference model and checker for `dijkstra_sssp`. The highest-value contributions are:
 
 1. **Contract reviews and counterexamples:** Find unsound postconditions, hidden assumptions (such as integer overflow or zero-weight cycles), or overly restrictive preconditions in [docs/contracts.md](docs/contracts.md).
 2. **Edge-case specifications:** Propose concrete small graphs with hand-verified inputs, outputs, and proof obligations for [examples/edge-cases.md](examples/edge-cases.md).
 3. **API and interoperability design:** Suggest clean representation invariants that pair well with sparse matrices in [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
+4. **Reference model fixes:** Report or fix any graph where [reference/](reference/) disagrees with [docs/contracts.md](docs/contracts.md), with a test that fails first.
 
-Please hold off on submitting implementation code, CI workflows, or packaging files until Phase 1 opens.
+Please hold off on submitting native Rattle code, reference models for other algorithms, or packaging files until Phase 1 opens.
+
+## Working on the Reference Model
+
+Run these from the repository root. They need no installed packages and have been tested on CPython 3.11.15 and 3.14.10:
+
+```sh
+python3 -m unittest discover -s tests -t .
+python3 -m examples.dijkstra_reference
+```
+
+- Add the failing test before the change, and confirm it fails for the reason you expect.
+- Use only the standard library.
+- Keep the three implementations separate: `reference/checker.py` must not import `reference/dijkstra.py`, and the brute-force oracle in `tests/support.py` must not use either algorithm.
+- Do not assert a particular `pred` among ties. The contract allows any valid shortest-path tree.
+- Describe results as tested, not proven.
 
 ## Design Standards
 

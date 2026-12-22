@@ -1,6 +1,6 @@
 # Specification Edge Cases for Review
 
-> **Status:** Non-runnable review scenarios paired with [docs/contracts.md](../docs/contracts.md). Each case captures a boundary condition where naive graph implementations or incomplete formal contracts fail.
+> **Status:** Review scenarios paired with [docs/contracts.md](../docs/contracts.md). The `dijkstra_sssp` parts run as Python tests in [tests/](../tests/); the `topological_sort` parts are not executable yet. Each case captures a boundary condition where naive graph implementations or incomplete formal contracts fail.
 
 ## Case 1: Empty Graph and Singleton Graph
 
@@ -78,6 +78,8 @@ The `hops` witness in [docs/contracts.md](../docs/contracts.md) rejects this bog
   - `weights = [18_446_744_073_709_551_614, 5]`
 - **Exact mathematical distance to vertex `2`:** `(2^64 - 2) + 5 = 2^64 + 3`, which exceeds `u64::MAX`.
 - **`dijkstra_sssp(g, 0)`:** Must return `Err(GraphError::DistanceOverflow)`.
+
+**Non-improving variant ($n = 2, m = 2$):** Edges `(0, 1, 1)` and `(1, 0, u64::MAX)` must also return `Err(GraphError::DistanceOverflow)`. The second edge improves nothing, but `1 + u64::MAX` still exceeds `u64::MAX`, and every outgoing edge of a settled vertex is checked.
 
 **Why it matters:** Unchecked modular addition wraps `(u64::MAX - 1) + 5` to `3`, producing an absurdly short distance for vertex `2`. Checked arithmetic guarantees that `Ok(r)` is only returned when every relaxed distance fits in `u64`.
 

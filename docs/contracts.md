@@ -1,10 +1,10 @@
 # Contract Proposals
 
-> **Status:** Draft specification for design review. All signatures below are human-readable, non-runnable contracts intended to guide future Rattle implementations and proofs.
+> **Status:** Draft specification for design review. All signatures below are human-readable, non-runnable contracts intended to guide future Rattle implementations and proofs. Only `dijkstra_sssp` has an executable counterpart, a [Python reference model and checker](#executable-reference-python).
 
 > **Rattle Alignment Note:** Following the upstream [Rattle Guide](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md), future executable contracts will map caller obligations to `requires` (proven by the caller), return guarantees to `ensures` (guaranteed on function return), and shared mathematical predicates and lemmas to AnTT definitions under `specs/`. The prose and pseudocode here are conceptual only and do not claim real Rattle syntax.
 
-This document specifies the foundational data-structure invariants and algorithm contracts for `rattle-graph`. Every contract is designed so that its postcondition forms a **self-contained correctness certificate**: a verifier can check optimality or impossibility directly from the returned outputs and witnesses without re-running the algorithm.
+This document specifies the foundational data-structure invariants and algorithm contracts for `rattle-graph`. Where possible, outcomes carry a **self-contained correctness certificate** that a verifier can check directly from the returned outputs and witnesses, without re-running the algorithm. For `dijkstra_sssp`, only successful results do. `Err(GraphError::DistanceOverflow)` carries no witness, so checking it means independently recomputing distances. Both `topological_sort` outcomes carry a witness.
 
 ## 1. Compressed Sparse Row (`CsrGraph`) Invariant
 
@@ -78,6 +78,32 @@ When Dijkstra settles a vertex `u` with exact shortest-path distance $\delta(\te
 
 - **`Err(GraphError::DistanceOverflow)` is never vacuous:** Returning `Err(GraphError::DistanceOverflow)` requires that there exists a vertex `u` reachable from `source` with exact shortest-path distance $\delta(\text{source}, u) \le \text{u64::MAX}$ and an outgoing edge `(u, v, w)` in `g` such that $\delta(\text{source}, u) + w > \text{u64::MAX}$ in $\mathbb{Z}_{\ge 0}$.
 - **No silent wraparound:** If no outgoing edge from any settled vertex overflows `u64::MAX`, checked relaxation never fails and `dijkstra_sssp` returns `Ok(r)` satisfying all four postconditions above. Because every prior relaxation succeeded without overflow before the first failure, the settled distance of `u` at the point of overflow equals $\delta(\text{source}, u)$.
+- **Non-improving edges count:** The check applies to every outgoing edge of a settled vertex, including self-loops and edges that would not lower any distance. So `Ok(r)` also requires `du + w <= u64::MAX` for every edge `(u, v, w)` with `r.dist[u] == Some(du)`. Postconditions 1-4 do not imply this: with edges `(0, 1, 1)` and `(1, 0, u64::MAX)`, the result `dist = [Some(0), Some(1)]` satisfies all four, yet the required outcome is `Err(GraphError::DistanceOverflow)`.
+
+### Executable Reference (Python)
+
+[reference/](../reference/) implements this section in standard-library Python as a test oracle for future native code. It is not Rattle code, and nothing in it is machine-checked.
+
+| Contract | Python |
+| --- | --- |
+| Preconditions | `validate_csr` and `validate_source` raise `PreconditionError` |
+| `Ok(r)` | `SsspResult(dist, pred, hops)`, with `None` for `None` and a plain integer for `Some` |
+| `Err(GraphError::DistanceOverflow)` | `DistanceOverflow()`, returned rather than raised |
+| Postconditions | `find_violations(graph, source, outcome)`, empty when accepted |
+
+Every array, in graphs and in results, must be a plain Python `list` or `tuple`. Subclasses are rejected, because one could iterate as valid integers but index as something else. The code has been tested on CPython 3.11.15 and 3.14.10.
+
+What the checker does:
+
+- **`Ok(r)`** is judged from the graph and the returned arrays alone, using postconditions 1-4 and the overflow condition above. It does not recompute any path.
+- **`Err(DistanceOverflow)`** carries no witness, so the checker recomputes exact distances with Bellman-Ford rounds and looks for a reachable edge that overflows. This is not a self-contained certificate (see open question 4).
+
+Limits:
+
+- The tests are exhaustive only over the finite families listed in [tests/test_exhaustive.py](../tests/test_exhaustive.py), which have at most three vertices and a few chosen weights.
+- The model and checker share the data types and precondition checks in `reference/contracts.py`, so an error there could affect both.
+- `usize` is modeled as an unbounded non-negative integer. Memory limits and machine-width index overflow are not modeled.
+- `is_simple`, `is_symmetric`, and `topological_sort` have no executable counterpart yet.
 
 ## 3. Topological Sort with Cycle Witness (`topological_sort`)
 
@@ -105,3 +131,4 @@ Because a directed cycle cannot satisfy `pos[u] < pos[v]` around the cycle, the 
 1. Should `hops` remain a ghost-only verification field (zero runtime memory) or optionally be returned for callers that want shortest-path hop counts?
 2. Should `dijkstra_sssp` specify deterministic tie-breaking on `pred` (for example, preferring the smallest predecessor vertex ID), or leave `pred` underspecified up to any valid shortest-path tree?
 3. What weight trait hierarchy (`u32`, `u64`, checked signed integers, rational/float extensions) best aligns with [rattle-linalg](https://github.com/0xR3da/rattle-linalg)?
+4. Should `GraphError::DistanceOverflow` carry a witness (for example, the overflowing edge and enough distance information to certify `delta(source, u)`), so that errors can be checked without recomputing distances?

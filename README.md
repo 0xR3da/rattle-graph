@@ -4,7 +4,7 @@
 
 A proposal for formally verified graph algorithms and data structures in [Rattle](https://github.com/anthropics/rattle).
 
-**Status:** Early design stage. There is no runnable code, compiler artifact, machine-checked proof, or release yet. `rattle-graph` is an independent project by [0xR3da](https://github.com/0xR3da), not affiliated with or endorsed by Anthropic, developed alongside sibling project [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
+**Status:** Early design stage. The only runnable code is a small Python [reference model and contract checker](#python-reference-model) for `dijkstra_sssp`. There is no Rattle code, compiler artifact, machine-checked proof, or release yet. `rattle-graph` is an independent project by [0xR3da](https://github.com/0xR3da), not affiliated with or endorsed by Anthropic, developed alongside sibling project [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
 
 ## Why Contracts Come First
 
@@ -26,20 +26,34 @@ let g = CsrGraph {
 let expected = dijkstra_sssp(&g, 0);
 ```
 
-Expected result under the contract (not an executed run): `dist = [Some(0), Some(3), Some(1), Some(4), Some(7)]`, `pred = [None, Some(2), Some(0), Some(1), Some(3)]`, and `hops = [Some(0), Some(2), Some(1), Some(3), Some(4)]`. The route `0 -> 2 -> 1 -> 3` costs `4`, compared with `6` for `0 -> 2 -> 3`.
+Expected result under the contract (reproduced by the Python reference model, not by any Rattle code): `dist = [Some(0), Some(3), Some(1), Some(4), Some(7)]`, `pred = [None, Some(2), Some(0), Some(1), Some(3)]`, and `hops = [Some(0), Some(2), Some(1), Some(3), Some(4)]`. The route `0 -> 2 -> 1 -> 3` costs `4`, compared with `6` for `0 -> 2 -> 3`.
+
+## Python Reference Model
+
+`reference/` holds an executable version of the `dijkstra_sssp` contract, meant as a test oracle for a future native Rattle implementation. It uses only the standard library and has been tested on CPython 3.11.15 and 3.14.10. Graph and result arrays must be plain `list` or `tuple` values, not subclasses. From the repository root:
+
+```sh
+python3 -m examples.dijkstra_reference       # README graph, a forged result, an overflow
+python3 -m unittest discover -s tests -t .   # full test suite, about 20 seconds
+```
+
+- [`reference/dijkstra.py`](reference/dijkstra.py) validates the CSR graph, runs Dijkstra, and returns `dist`, `pred`, and `hops`, or `DistanceOverflow`.
+- [`reference/checker.py`](reference/checker.py) judges any outcome against the contract without calling the model. `find_violations` returns an empty list when it accepts.
+
+Passing tests are evidence about the graphs tested, not a proof. See [what the checker does and does not establish](docs/contracts.md#executable-reference-python).
 
 ## Planned Features and Roadmap
 
-- **Phase 0 (current):** Compressed sparse row (CSR) invariants, `dijkstra_sssp` and `topological_sort` contracts, edge-case catalog.
+- **Phase 0 (current):** Compressed sparse row (CSR) invariants, `dijkstra_sssp` and `topological_sort` contracts, edge-case catalog, Python reference model and checker for `dijkstra_sssp`.
 - **Phase 1:** Verified CSR builder (`is_simple` and `is_symmetric` profiles), BFS, DFS, topological sort with cycle witnesses.
 - **Phase 2:** Dijkstra, Bellman-Ford with negative-cycle witnesses, connected components, Tarjan/Kosaraju SCC.
 - **Phase 3:** Minimum spanning trees (Kruskal, Prim) and sparse CSR interoperability with [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
 
 ## Review, Benchmarks, and CI
 
-- **Installation:** No package exists yet. Clone for spec review only: `git clone https://github.com/0xR3da/rattle-graph.git`.
+- **Installation:** No package exists yet. Clone for spec review and to run the Python reference model: `git clone https://github.com/0xR3da/rattle-graph.git`.
 - **Benchmarks:** None yet. Planned suites will track CSR build cost, runtime overhead, and proof-checking time on synthetic and road-like graphs once Phase 1 opens.
-- **Testing and CI:** No test runner or CI workflow is active. Planned CI will run formal proof verification and exhaustive small-graph differential tests covering [examples/edge-cases.md](examples/edge-cases.md).
+- **Testing and CI:** A [GitHub Actions workflow](.github/workflows/test.yml) runs the Python tests, which cover the `dijkstra_sssp` cases in [examples/edge-cases.md](examples/edge-cases.md) and compare the model with brute force on every graph in several tiny families. Planned CI will add formal proof verification and differential tests of native Rattle code.
 
 ## Contributing and License
 
