@@ -3,6 +3,7 @@ name: Rattle source-only bootstrap
 on:
   push:
     branches: [ci/source-toolchain]
+    paths: [.github/workflows/bootstrap.yml]
   workflow_dispatch:
 
 permissions:
