@@ -1,0 +1,21 @@
+{
+  "description": "Hand-computed unit-weight CSR cases for a future native BFS. dist null means unreachable. An invalid case breaks exactly the CSR property it names (docs/contracts.md section 1; 2a is offsets[0], 2b is offsets[n]).",
+  "valid": [
+    {"name": "singleton", "vertex_count": 1, "offsets": [0, 0], "targets": [], "source": 0, "degrees": [0], "dist": [0]},
+    {"name": "disconnected", "vertex_count": 4, "offsets": [0, 1, 1, 2, 2], "targets": [1, 3], "source": 0, "degrees": [1, 0, 1, 0], "dist": [0, 1, null, null]},
+    {"name": "reachable and unreachable cycles", "vertex_count": 4, "offsets": [0, 1, 2, 3, 4], "targets": [1, 0, 3, 2], "source": 0, "degrees": [1, 1, 1, 1], "dist": [0, 1, null, null]},
+    {"name": "self-loop and parallel edges", "vertex_count": 2, "offsets": [0, 3, 3], "targets": [0, 1, 1], "source": 0, "degrees": [3, 0], "dist": [0, 1]},
+    {"name": "README topology", "vertex_count": 5, "offsets": [0, 2, 3, 5, 6, 6], "targets": [1, 2, 3, 1, 3, 4], "source": 0, "degrees": [2, 1, 2, 1, 0], "dist": [0, 1, 1, 2, 3]},
+    {"name": "README topology from vertex 2", "vertex_count": 5, "offsets": [0, 2, 3, 5, 6, 6], "targets": [1, 2, 3, 1, 3, 4], "source": 2, "degrees": [2, 1, 2, 1, 0], "dist": [null, 1, 0, 1, 2]},
+    {"name": "diamond with tied paths", "vertex_count": 4, "offsets": [0, 2, 3, 4, 4], "targets": [1, 2, 3, 3], "source": 0, "degrees": [2, 1, 1, 0], "dist": [0, 1, 1, 2]},
+    {"name": "five-cycle from vertex 3", "vertex_count": 5, "offsets": [0, 1, 2, 3, 4, 5], "targets": [1, 2, 3, 4, 0], "source": 3, "degrees": [1, 1, 1, 1, 1], "dist": [2, 3, 4, 0, 1]},
+    {"name": "unsorted row with interior empty row", "vertex_count": 4, "offsets": [0, 2, 3, 3, 4], "targets": [3, 1, 2, 2], "source": 0, "degrees": [2, 1, 0, 1], "dist": [0, 1, 2, 1]}
+  ],
+  "invalid": [
+    {"name": "missing last offset", "property": "1", "vertex_count": 2, "offsets": [0, 1], "targets": [1]},
+    {"name": "first offset not zero", "property": "2a", "vertex_count": 1, "offsets": [1, 1], "targets": [0]},
+    {"name": "last offset past targets", "property": "2b", "vertex_count": 1, "offsets": [0, 2], "targets": [0]},
+    {"name": "decreasing offsets let row 0 pass the end", "property": "3", "vertex_count": 2, "offsets": [0, 2, 1], "targets": [0]},
+    {"name": "target equal to vertex count", "property": "4", "vertex_count": 1, "offsets": [0, 1], "targets": [1]}
+  ]
+}
