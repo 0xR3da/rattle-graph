@@ -52,7 +52,7 @@ Passing tests are evidence about the graphs tested, not a proof. See [what the c
 ## Review, Benchmarks, and CI
 
 - **Installation:** No package exists yet. Clone for spec review and to run the Python reference model: `git clone https://github.com/0xR3da/rattle-graph.git`.
-- **Benchmarks:** None yet. Planned suites will track CSR build cost, runtime overhead, and proof-checking time on synthetic and road-like graphs once Phase 1 opens.
+- **Benchmarks:** A stdlib Python reference baseline lives in [benchmarks/](benchmarks/README.md) (`python3 -m benchmarks.reference --size 256 --repeat 5`) for the existing `dijkstra_sssp` model and checker; native Rattle suites will track CSR build cost, runtime overhead, and proof-checking time on synthetic and road-like graphs once Phase 1 opens.
 - **Testing and CI:** A [GitHub Actions workflow](.github/workflows/test.yml) runs the Python tests, which cover the `dijkstra_sssp` cases in [examples/edge-cases.md](examples/edge-cases.md) and compare the model with brute force on every graph in several tiny families. Planned CI will add formal proof verification and differential tests of native Rattle code.
 
 ## Contributing and License
