@@ -1,0 +1,95 @@
+name: Rattle source-only bootstrap
+
+on:
+  push:
+    branches: [ci/source-toolchain]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rattle-source-bootstrap-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: https://github.com/anthropics/rattle
+  UPSTREAM_SHA: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  EXPECTED_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+  CACHE_KEY: rattle-compiler-linux-x86_64-3237c1496bb7566637d2bacf51c67d8c984d4e56-f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+
+jobs:
+  bootstrap:
+    if: github.ref == 'refs/heads/ci/source-toolchain'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - name: Check CPU and add bounded swap
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -qw avx2 /proc/cpuinfo || { echo "ERROR: AVX2 required" >&2; exit 1; }
+          nproc; free -h; swapon --show || true; df -h / /mnt "$RUNNER_TEMP" 2>/dev/null || df -h /
+          [ "${GITHUB_ACTIONS:-}" = "true" ] || exit 0
+          cur_gib=$(awk '/^SwapTotal:/ {k = $2} END {printf "%.0f", int((k + 1048575) / 1048576)}' /proc/meminfo)
+          need=$((16 - cur_gib))
+          need=$((need > 12 ? 12 : need))
+          dir=/; avail=$(df -Pk / | awk 'NR==2 {printf "%.0f", int($4 / 1048576)}')
+          if [ -d /mnt ]; then
+            m_avail=$(df -Pk /mnt | awk 'NR==2 {printf "%.0f", int($4 / 1048576)}')
+            if [ "$m_avail" -gt "$avail" ]; then dir=/mnt; avail=$m_avail; fi
+          fi
+          safe=$((avail - 16))
+          add=$((need < safe ? need : safe))
+          if [ "$add" -ge 1 ]; then
+            swap="${dir%/}/rattle-bootstrap.swap"
+            sudo fallocate -l "${add}G" "$swap" && sudo chmod 600 "$swap" && sudo mkswap "$swap" && sudo swapon "$swap"
+          fi
+          free -h; swapon --show || true; df -h / /mnt 2>/dev/null || df -h /
+
+      - name: Fetch upstream rattle and add musl target
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="${RUNNER_TEMP}/rattle-src"
+          git init "$src"
+          git -C "$src" remote add origin "$UPSTREAM_REPO"
+          git -C "$src" fetch --depth 1 origin "$UPSTREAM_SHA"
+          git -C "$src" checkout --detach FETCH_HEAD
+          [ "$(git -C "$src" rev-parse HEAD)" = "$UPSTREAM_SHA" ]
+          (cd "$src/antt" && rustup target add x86_64-unknown-linux-musl && rustc --version && cargo --version)
+
+      - name: Run unmodified ./bootstrap.sh
+        shell: bash
+        timeout-minutes: 348
+        env:
+          JOBS: "3"
+          CARGO_BUILD_JOBS: "3"
+        run: |
+          set -euo pipefail
+          date -u
+          (cd "${RUNNER_TEMP}/rattle-src/rattle" && ./bootstrap.sh)
+          date -u
+
+      - name: Verify SHA256 and stage compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="${RUNNER_TEMP}/rattle-src/rattle/build/rattle"
+          [ -f "$bin" ] && [ ! -L "$bin" ] && [ -x "$bin" ]
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$bin" | sha256sum -c --strict -
+          install -D -m 0755 "$bin" "$HOME/.cache/rattle-toolchain/rattle"
+
+      - name: Save verified compiler to branch cache
+        if: success() && github.ref == 'refs/heads/ci/source-toolchain'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/rattle-toolchain/rattle
+          key: ${{ env.CACHE_KEY }}
+
+      - name: Post-run diagnostics
+        if: always()
+        shell: bash
+        run: |
+          date -u; free -h || true; swapon --show || true; df -h / /mnt "$RUNNER_TEMP" 2>/dev/null || true
+          du -sh "${RUNNER_TEMP}/rattle-src/rattle/build"/stage* "${RUNNER_TEMP}/rattle-src/rattle/build/cargo" 2>/dev/null || true
