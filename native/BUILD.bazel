@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# With no deps, this gets only Rattle's core. Building it checks every proof.
+rattle_library(name = "csr")
+
+rattle_test(
+    name = "csr_test",
+    size = "small",
+    crate = ":csr",
+)

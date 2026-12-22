@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.csr.crate.needs {𝓁} as needs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+
+-- An element that was found is in bounds, which rules out a row where `row_degree` stops early.
+pub ruleset default_tactic = (auto, at_bound)
+
+-- The row starts at the first offset that was read. The tactic proves every other goal.
+pub row_degree-returns : needs.row_degree-returns-goal
+row_degree-returns known =
+    (known.element-offsets.value, known.element-offsets.is, grind auto, grind auto, grind auto)

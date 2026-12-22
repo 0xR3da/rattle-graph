@@ -28,6 +28,16 @@ python3 -m examples.dijkstra_reference
 - Do not assert a particular `pred` among ties. The contract allows any valid shortest-path tree.
 - Describe results as tested, not proven.
 
+## Native Code and Fixtures
+
+[docs/native-milestone.md](docs/native-milestone.md) describes the first native code, which has not been compiled yet. Fixture corrections and new cases are welcome now:
+
+- Work out `degrees` and `dist` by hand; do not copy them from the model's output.
+- Make each invalid graph break the one CSR property it names.
+- Run `python3 -m tests.native_csr` to regenerate the native tests, and then `python3 -m unittest tests.test_unit_weight_fixtures tests.test_native_sources`.
+- Never skip a proof: no `proved = False`, `unproved` module, axiom, or hole.
+- Do not describe native code as compiled or verified without the exact upstream commit, command, and output.
+
 ## Design Standards
 
 - **Soundness over convenience:** Every proposed contract should clearly distinguish between preconditions (caller obligations), postconditions (algorithm guarantees), and structural invariants (data-type guarantees).

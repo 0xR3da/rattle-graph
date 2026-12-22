@@ -1,0 +1,17 @@
+-- What the contracts of `csr` say. A clause sees a slice as the list of its elements.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use HasAt
+from std.List use List
+
+-- Row `u` is `offsets[u]..offsets[u + 1]`, which has to be a range of the edges.
+abbrev pub IsRow : List ℕ → (edges u start end : ℕ) → Type 0
+IsRow offsets edges u start end =
+    HasAt offsets u start × HasAt offsets (u + 1) end × start ≤ end × end ≤ edges
+
+-- The end is written as `start + degree`, so this has no subtraction.
+abbrev pub HasDegree : List ℕ → (edges u degree : ℕ) → Type 0
+HasDegree offsets edges u degree = (start : ℕ) × IsRow offsets edges u start (start + degree)
+
+abbrev pub HasNoRow : List ℕ → (edges u : ℕ) → Type 0
+HasNoRow offsets edges u =
+    (start end : ℕ) → HasAt offsets u start → HasAt offsets (u + 1) end → start ≤ end → end ≤ edges → ⊥

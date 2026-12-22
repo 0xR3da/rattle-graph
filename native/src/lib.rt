@@ -1,0 +1,44 @@
+//! Rows of a compressed sparse row (CSR) graph.
+
+#[cfg(test)]
+mod tests;
+
+/// The number of edges in `start..end`.
+#[total]
+pub fn degree(start: usize, end: usize) -> usize
+    requires { start ≤ end }
+    ensures { start + result ≡ end }
+{
+    end - start
+}
+
+/// The out-degree of `u`, or `None` if `offsets` gives it no row within `edges` edges.
+///
+/// It takes any input, and reads only the two offsets of `u`. So `Some` doesn't mean that the whole graph is valid.
+#[total]
+pub fn row_degree(offsets: &[usize], edges: usize, u: usize) -> Option<usize>
+    ensures {
+        elim result [
+          | Some it ↦ specs.HasDegree offsets.now edges u it
+          | None ↦ specs.HasNoRow offsets.now edges u
+        ]
+    }
+{
+    let len = offsets.len();
+    if u >= len {
+        return None;
+    }
+    let next = u + 1;
+    if next >= len {
+        return None;
+    }
+    let start = offsets[u];
+    let end = offsets[next];
+    if start > end {
+        return None;
+    }
+    if end > edges {
+        return None;
+    }
+    Some(degree(start, end))
+}

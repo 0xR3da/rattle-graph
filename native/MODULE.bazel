@@ -1,0 +1,9 @@
+"""The native crates of rattle-graph.
+
+check.sh says where Rattle is, with --override_module. This names no version, so nothing is
+fetched in its place if that is missing.
+"""
+
+module(name = "rattle_graph")
+
+bazel_dep(name = "rattle")

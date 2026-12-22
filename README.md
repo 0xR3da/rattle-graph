@@ -4,7 +4,7 @@
 
 A proposal for formally verified graph algorithms and data structures in [Rattle](https://github.com/anthropics/rattle).
 
-**Status:** Early design stage. The only runnable code is a small Python [reference model and contract checker](#python-reference-model) for `dijkstra_sssp`. There is no Rattle code, compiler artifact, machine-checked proof, or release yet. `rattle-graph` is an independent project by [0xR3da](https://github.com/0xR3da), not affiliated with or endorsed by Anthropic, developed alongside sibling project [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
+**Status:** Early design stage. The only code that has been run is a small Python [reference model and contract checker](#python-reference-model) for `dijkstra_sssp`. A first [native Rattle function](#first-native-milestone) is written but has not been compiled or proved. There is no machine-checked proof or release yet. `rattle-graph` is an independent project by [0xR3da](https://github.com/0xR3da), not affiliated with or endorsed by Anthropic, developed alongside sibling project [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
 
 ## Why Contracts Come First
 
@@ -41,6 +41,16 @@ python3 -m unittest discover -s tests -t .   # full test suite, about 20 seconds
 - [`reference/checker.py`](reference/checker.py) judges any outcome against the contract without calling the model. `find_violations` returns an empty list when it accepts.
 
 Passing tests are evidence about the graphs tested, not a proof. See [what the checker does and does not establish](docs/contracts.md#executable-reference-python).
+
+## First Native Milestone
+
+[native/](native) holds a CSR row-degree function in Rattle, with its contract, proofs, and tests. **None of it has been compiled or proved yet.** With a bootstrapped checkout of the pinned Rattle commit, this builds the proofs and runs the tests:
+
+```sh
+native/check.sh PATH_TO_UPSTREAM_ROOT --jobs=2
+```
+
+[docs/native-milestone.md](docs/native-milestone.md) has the requirements, what the contract does and doesn't say, and the plan for BFS, which isn't written.
 
 ## Planned Features and Roadmap
 
