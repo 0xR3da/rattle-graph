@@ -2,9 +2,45 @@
 
 # rattle-graph
 
-A proposal for formally verified graph algorithms and data structures in [Rattle](https://github.com/anthropics/rattle).
+A project to build formally verified graph algorithms and data structures in [Rattle](https://github.com/anthropics/rattle). The first native piece is proved: the out-degree of one row of a compressed sparse row (CSR) graph.
 
-**Status:** Early design stage. The only code that has been run is a small Python [reference model and contract checker](#python-reference-model) for `dijkstra_sssp`. A first [native Rattle function](#first-native-milestone) is written but not proved yet. There is no machine-checked proof or release yet. `rattle-graph` is an independent project by [0xR3da](https://github.com/0xR3da), not affiliated with or endorsed by Anthropic, developed alongside sibling project [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
+```rust
+// From native/src/tests.rt. The offsets of a graph with 5 vertices and 6 edges:
+assert!(matches!(row_degree(&[0, 2, 3, 5, 6, 6], 6, 0), Some(2)));
+assert!(matches!(row_degree(&[0, 2, 3, 5, 6, 6], 6, 4), Some(0)));
+assert!(matches!(row_degree(&[0, 2, 3, 5, 6, 6], 6, 5), None)); // There is no vertex 5.
+
+// Invalid offsets, where row 0 ends past the only edge:
+assert!(matches!(row_degree(&[0, 2, 1], 1, 0), None));
+```
+
+[A CI run](https://github.com/0xR3da/rattle-graph/actions/runs/51067910551/job/157680686089) of `native/check.sh` with `--jobs=2` at [`5c9cf6d`](https://github.com/0xR3da/rattle-graph/commit/5c9cf6dd46e424ce1208070fc33bdfd16db56acf) checked the proofs, built `//:csr`, and passed `//:csr_test`, which has these assertions.
+
+**Status:** Early stage, with no release. Only `degree` and `row_degree` are proved. There is no native shortest-path or BFS code. `dijkstra_sssp` exists only as a [Python reference model and checker](#python-reference-model), which is tested but not verified. `rattle-graph` is an independent project by [0xR3da](https://github.com/0xR3da), not affiliated with or endorsed by Anthropic, developed alongside sibling project [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
+
+## What Is Proved
+
+The contracts are in [native/src/lib.rt](native/src/lib.rt), and they cover every input, not only the tested ones:
+
+- **`degree(start, end)`** requires `start <= end` and ensures `start + result == end`.
+- **`row_degree(offsets, edges, u)`** has no precondition.
+  - `Some(d)` means that `offsets[u]` and `offsets[u + 1]` exist, the second is the first plus `d`, and it is at most `edges`.
+  - `None` means that `u` has no such row: an offset is missing, the two decrease, or the row ends past `edges`.
+- Both are `#[total]`: they terminate, and they never panic, read out of bounds, or overflow.
+
+What this doesn't show:
+
+- **That a graph is valid.** `row_degree` reads two offsets and never sees the targets. `row_degree(&[1, 1], 1, 0)` is `Some(0)`, although a valid graph's offsets start at 0.
+- **That any program using the crate is verified.** `//:csr` is a library, and Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) says to rely on a library's contracts only from a verified program, since some checks need the whole program.
+- **That the tools are correct.** The proofs are about the compiler's intermediate representation. They rely on AnTT (the proof checker), Rattle's front end and definitions, and the `rattle` executable, which is not itself verified.
+
+To check it yourself, bootstrap the pinned Rattle commit, which takes hours, and then run:
+
+```sh
+native/check.sh PATH_TO_UPSTREAM_ROOT --jobs=2
+```
+
+This trusts the compiler that you built. [docs/native-milestone.md](docs/native-milestone.md) has the requirements, the CI record, and the plan for BFS.
 
 ## Why Contracts Come First
 
@@ -42,28 +78,18 @@ python3 -m unittest discover -s tests -t .   # full test suite, about 20 seconds
 
 Passing tests are evidence about the graphs tested, not a proof. See [what the checker does and does not establish](docs/contracts.md#executable-reference-python).
 
-## First Native Milestone
-
-[native/](native) holds a CSR row-degree function in Rattle, with its contract, proofs, and tests. **No full build has passed yet, so none of it is proved.** With a bootstrapped checkout of the pinned Rattle commit, this builds the proofs and runs the tests:
-
-```sh
-native/check.sh PATH_TO_UPSTREAM_ROOT --jobs=2
-```
-
-[docs/native-milestone.md](docs/native-milestone.md) has the requirements, what the contract does and doesn't say, and the plan for BFS, which isn't written.
-
 ## Planned Features and Roadmap
 
-- **Phase 0 (current):** Compressed sparse row (CSR) invariants, `dijkstra_sssp` and `topological_sort` contracts, edge-case catalog, Python reference model and checker for `dijkstra_sssp`.
+- **Phase 0 (current):** Compressed sparse row (CSR) invariants, `dijkstra_sssp` and `topological_sort` contracts, edge-case catalog, Python reference model and checker for `dijkstra_sssp`, and the proved native `degree` and `row_degree`.
 - **Phase 1:** Verified CSR builder (`is_simple` and `is_symmetric` profiles), BFS, DFS, topological sort with cycle witnesses.
 - **Phase 2:** Dijkstra, Bellman-Ford with negative-cycle witnesses, connected components, Tarjan/Kosaraju SCC.
 - **Phase 3:** Minimum spanning trees (Kruskal, Prim) and sparse CSR interoperability with [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
 
 ## Review, Benchmarks, and CI
 
-- **Installation:** No package exists yet. Clone for spec review and to run the Python reference model: `git clone https://github.com/0xR3da/rattle-graph.git`.
+- **Installation:** No package exists yet. Clone to review the specs, run the Python reference model, or check the native proofs: `git clone https://github.com/0xR3da/rattle-graph.git`.
 - **Benchmarks:** A stdlib Python reference baseline lives in [benchmarks/](benchmarks/README.md) (`python3 -m benchmarks.reference --size 256 --repeat 5`) for the existing `dijkstra_sssp` model and checker; native Rattle suites will track CSR build cost, runtime overhead, and proof-checking time on synthetic and road-like graphs once Phase 1 opens.
-- **Testing and CI:** A [GitHub Actions workflow](.github/workflows/test.yml) runs the Python tests, which cover the `dijkstra_sssp` cases in [examples/edge-cases.md](examples/edge-cases.md) and compare the model with brute force on every graph in several tiny families. Planned CI will add formal proof verification and differential tests of native Rattle code.
+- **Testing and CI:** A [GitHub Actions workflow](.github/workflows/test.yml) runs the Python tests, which cover the `dijkstra_sssp` cases in [examples/edge-cases.md](examples/edge-cases.md) and compare the model with brute force on every graph in several tiny families. That workflow doesn't build native code, which was checked in [a separate CI job](https://github.com/0xR3da/rattle-graph/actions/runs/51067910551/job/157680686089). Differential tests of native algorithms are planned.
 
 ## Contributing and License
 

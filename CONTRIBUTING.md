@@ -1,17 +1,17 @@
 # Contributing to rattle-graph
 
-Thank you for your interest in `rattle-graph`. This repository is an independent project by `0xR3da` (not affiliated with Anthropic) and is currently in its **early design and specification stage**.
+Thank you for your interest in `rattle-graph`. This repository is an independent project by `0xR3da` (not affiliated with Anthropic) and is at an **early stage**: most contracts are still proposals, and only the native `degree` and `row_degree` are proved.
 
 ## What Contributions Are Helpful Right Now
 
-Until the core contracts stabilize and upstream [Rattle](https://github.com/anthropics/rattle) integration begins, we are focusing on documentation and mathematical rigor. The one piece of runnable code is the Python reference model and checker for `dijkstra_sssp`. The highest-value contributions are:
+Until the core contracts stabilize, we are focusing on documentation and mathematical rigor. The runnable code is the Python reference model and checker for `dijkstra_sssp`, and a small [Rattle](https://github.com/anthropics/rattle) crate for CSR row degrees. The highest-value contributions are:
 
 1. **Contract reviews and counterexamples:** Find unsound postconditions, hidden assumptions (such as integer overflow or zero-weight cycles), or overly restrictive preconditions in [docs/contracts.md](docs/contracts.md).
 2. **Edge-case specifications:** Propose concrete small graphs with hand-verified inputs, outputs, and proof obligations for [examples/edge-cases.md](examples/edge-cases.md).
 3. **API and interoperability design:** Suggest clean representation invariants that pair well with sparse matrices in [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
 4. **Reference model fixes:** Report or fix any graph where [reference/](reference/) disagrees with [docs/contracts.md](docs/contracts.md), with a test that fails first.
 
-Please hold off on submitting native Rattle code, reference models for other algorithms, or packaging files until Phase 1 opens.
+Please hold off on submitting new native Rattle code, reference models for other algorithms, or packaging files until Phase 1 opens.
 
 ## Working on the Reference Model
 
@@ -30,13 +30,13 @@ python3 -m examples.dijkstra_reference
 
 ## Native Code and Fixtures
 
-[docs/native-milestone.md](docs/native-milestone.md) describes the first native code, which is not proved yet. Fixture corrections and new cases are welcome now:
+[docs/native-milestone.md](docs/native-milestone.md) describes the first native code, what is proved about it, and the CI run that checked it. Fixture corrections and new cases are welcome now:
 
 - Work out `degrees` and `dist` by hand; do not copy them from the model's output.
 - Make each invalid graph break the one CSR property it names.
 - Run `python3 -m tests.native_csr` to regenerate the native tests, and then `python3 -m unittest tests.test_unit_weight_fixtures tests.test_native_sources`.
 - Never skip a proof: no `proved = False`, `unproved` module, axiom, or hole.
-- Do not describe native code as compiled or verified without the exact upstream commit, command, and output.
+- Do not describe native code as compiled or verified without the exact upstream commit, command, and output. The recorded result is for `5c9cf6d`, so a change under `native/` needs a new passing run of `native/check.sh`.
 
 ## Design Standards
 
