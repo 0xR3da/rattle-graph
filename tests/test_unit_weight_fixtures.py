@@ -1,6 +1,6 @@
 """Checks the hand-written unit-weight fixtures meant for a future native BFS.
 
-There is no native code yet. These tests only show that the expected values in
+These tests check Python only: they verify that the expected values in
 `fixtures/unit_weight_csr.json` agree with the Python reference and brute force.
 """
 
