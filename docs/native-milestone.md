@@ -1,6 +1,6 @@
 # First Native Milestone: CSR Rows and BFS
 
-> **Status:** Slice 1 is written in [native/](../native) but has **never been compiled or proved**. It is a build candidate until `native/check.sh` passes. BFS is specified below and not written.
+> **Status:** Slice 1 is written in [native/](../native) but is **not proved yet**. The first compiler run failed on the proof of `row_degree-returns`, and its fix hasn't been run. It is a build candidate until `native/check.sh` passes. BFS is specified below and not written.
 
 The upstream revision is `anthropics/rattle` at `3237c1496bb7566637d2bacf51c67d8c984d4e56`, with Bazel 9.3.1.
 
@@ -31,7 +31,7 @@ Both are `#[total]`, so the proof also has to show that they end, never panic, r
 native/check.sh PATH_TO_UPSTREAM_ROOT --jobs=2
 ```
 
-This needs x86-64 Linux with AVX2, Bazel 9.3.1 (as `bazel`, or set `BAZEL`), and a git checkout of the commit above in which `bootstrap.sh` has built `build/rattle`. It refuses another commit or edited tracked files. It runs `bazel build //:csr`, which fails unless every proof checks, and then `bazel test //:csr_test`. It passes on no option but `--jobs`, and rechecks the logic and library proofs instead of taking recorded results.
+This needs x86-64 Linux with AVX2, Bazel 9.3.1 (as `bazel`, or set `BAZEL`), and a git checkout of the commit above in which `bootstrap.sh` has built `build/rattle`. It refuses another commit or edited tracked files. It runs `bazel build //:csr`, which fails unless every proof checks, and then `bazel test //:csr_test`. It prints the log of a test that fails. It reads no `.bazelrc`, passes on no option but `--jobs`, and rechecks the logic and library proofs instead of taking recorded results.
 
 If a goal stays open, the build prints it. The two likeliest are `row_degree-returns`, whose hand-written answer relies on the names that the compiler gives to facts, and the `None` cases, which rely on the default tactic.
 

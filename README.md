@@ -4,7 +4,7 @@
 
 A proposal for formally verified graph algorithms and data structures in [Rattle](https://github.com/anthropics/rattle).
 
-**Status:** Early design stage. The only code that has been run is a small Python [reference model and contract checker](#python-reference-model) for `dijkstra_sssp`. A first [native Rattle function](#first-native-milestone) is written but has not been compiled or proved. There is no machine-checked proof or release yet. `rattle-graph` is an independent project by [0xR3da](https://github.com/0xR3da), not affiliated with or endorsed by Anthropic, developed alongside sibling project [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
+**Status:** Early design stage. The only code that has been run is a small Python [reference model and contract checker](#python-reference-model) for `dijkstra_sssp`. A first [native Rattle function](#first-native-milestone) is written but not proved yet. There is no machine-checked proof or release yet. `rattle-graph` is an independent project by [0xR3da](https://github.com/0xR3da), not affiliated with or endorsed by Anthropic, developed alongside sibling project [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
 
 ## Why Contracts Come First
 
@@ -44,7 +44,7 @@ Passing tests are evidence about the graphs tested, not a proof. See [what the c
 
 ## First Native Milestone
 
-[native/](native) holds a CSR row-degree function in Rattle, with its contract, proofs, and tests. **None of it has been compiled or proved yet.** With a bootstrapped checkout of the pinned Rattle commit, this builds the proofs and runs the tests:
+[native/](native) holds a CSR row-degree function in Rattle, with its contract, proofs, and tests. **No full build has passed yet, so none of it is proved.** With a bootstrapped checkout of the pinned Rattle commit, this builds the proofs and runs the tests:
 
 ```sh
 native/check.sh PATH_TO_UPSTREAM_ROOT --jobs=2

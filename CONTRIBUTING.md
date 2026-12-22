@@ -30,7 +30,7 @@ python3 -m examples.dijkstra_reference
 
 ## Native Code and Fixtures
 
-[docs/native-milestone.md](docs/native-milestone.md) describes the first native code, which has not been compiled yet. Fixture corrections and new cases are welcome now:
+[docs/native-milestone.md](docs/native-milestone.md) describes the first native code, which is not proved yet. Fixture corrections and new cases are welcome now:
 
 - Work out `degrees` and `dist` by hand; do not copy them from the model's output.
 - Make each invalid graph break the one CSR property it names.

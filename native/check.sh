@@ -32,11 +32,17 @@ bazel=${BAZEL:-bazel}
 version=$("$bazel" --version) || fail "can't run $bazel"
 [ "$version" = "bazel $(cat .bazelversion)" ] || fail "$bazel is $version, and not $(cat .bazelversion)"
 
-startup=()
-[ ! -f "$rattle/user.bazelrc" ] || startup=("--bazelrc=$rattle/user.bazelrc")
+# No rc file is read, since a user's, the system's or Rattle's could skip or replace the proofs.
 # With `checked=off`, Bazel checks the logic's and the library's proofs too.
-options=("--override_module=rattle=$rattle" --define=checked=off "${@:2}")
+options=(
+  "--override_module=rattle=$rattle"
+  --define=checked=off
+  --incompatible_strict_action_env
+  --sandbox_default_allow_network=false
+  --verbose_failures
+  "${@:2}"
+)
 
 set -x
-"$bazel" "${startup[@]}" build "${options[@]}" //:csr
-"$bazel" "${startup[@]}" test "${options[@]}" //:csr_test
+"$bazel" --ignore_all_rc_files build "${options[@]}" //:csr
+"$bazel" --ignore_all_rc_files test "${options[@]}" --test_output=errors //:csr_test

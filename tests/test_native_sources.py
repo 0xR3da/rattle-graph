@@ -62,6 +62,22 @@ class CheckScript(unittest.TestCase):
         self.assertIn(PIN, CHECK.read_text(encoding="utf-8"))
         self.assertEqual((NATIVE / ".bazelversion").read_text(encoding="utf-8").strip(), "9.3.1")
 
+    def test_reads_no_rc_file_and_takes_no_recorded_proof(self):
+        text = without_comments(CHECK)
+        runs = re.findall(r'^"\$bazel" (.*)$', text, re.M)
+        self.assertEqual(len(runs), 2)
+        for run in runs:
+            self.assertTrue(run.startswith("--ignore_all_rc_files "), run)
+            self.assertIn('"${options[@]}"', run)
+        self.assertNotIn("bazelrc", text)
+        self.assertRegex(text, r"(?m)^options=\($(?s:.*?)^  --define=checked=off$")
+        self.assertIn("--test_output=errors", runs[1])
+
+    def test_passes_on_only_jobs(self):
+        for option in ("--define=checked=take", "--jobs=0", "--bazelrc=x", "--jobs=2 --config=x"):
+            with self.subTest(option):
+                self.assertEqual(self.run_check(str(ROOT), option).returncode, 2)
+
     def test_needs_a_checkout(self):
         self.assertEqual(self.run_check().returncode, 2)
         with tempfile.TemporaryDirectory(dir=ROOT / "tests") as folder:
