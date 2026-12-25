@@ -16,7 +16,7 @@ pub const MAX_BFS_VERTICES: usize = 64;
 /// The `valid` ghost invariant enforces all four unweighted CSR properties from
 /// `docs/contracts.md`: `offsets.len() == vertex_count + 1`, `offsets[0] == 0`,
 /// `offsets[vertex_count] == targets.len()`, non-decreasing `offsets`, and `targets[e] < vertex_count`.
-#[derive(Copy)]
+#[derive(Clone, Copy)]
 pub struct Csr<'a> {
     pub vertex_count: usize,
     pub offsets: &'a [usize],
@@ -25,7 +25,7 @@ pub struct Csr<'a> {
 }
 
 /// Output of `bfs_bounded`: shortest hop distances and parent-edge witnesses in `0..vertex_count`.
-#[derive(Copy)]
+#[derive(Clone, Copy)]
 pub struct BoundedBfs {
     pub vertex_count: usize,
     pub dist: [Option<usize>; MAX_BFS_VERTICES],
@@ -187,7 +187,8 @@ pub fn bfs_relax_row<'a>(
     let mut changed: bool = false;
     'edges: while e < end {
         let v = graph.targets[e];
-        match dist[v] {
+        let current = dist[v];
+        match current {
             None => {
                 dist[v] = Some(level + 1);
                 pred[v] = Some(u);
@@ -229,7 +230,8 @@ pub fn bfs_expand_level<'a>(
     let mut u: usize = 0;
     let mut changed: bool = false;
     'vertices: while u < n {
-        match dist[u] {
+        let current = dist[u];
+        match current {
             Some(d) => {
                 if d == level {
                     if bfs_relax_row(graph, source, level, u, dist, pred, pred_edge) {

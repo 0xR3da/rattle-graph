@@ -63,6 +63,17 @@ class NoBypass(unittest.TestCase):
                 len(re.findall(r"^#\[total\]\npub fn ", text, re.M)), text.count("fn "), path
             )
 
+    def test_copy_derives_also_derive_clone(self):
+        # Rattle requires every `Copy` type to implement `Clone` (see upstream `#[derive(Clone, Copy)]`).
+        sources = list(NATIVE.glob("src/**/*.rt"))
+        self.assertTrue(sources)
+        for path in sources:
+            text = without_comments(path)
+            for match in re.finditer(r"#\[derive\(([^)]*)\)\]", text):
+                traits = {t.strip() for t in match.group(1).split(",") if t.strip()}
+                if "Copy" in traits:
+                    self.assertIn("Clone", traits, f"{path}: {match.group(0)} must also derive Clone")
+
     def test_native_csr_and_bfs_artifacts_present(self):
         lib = without_comments(NATIVE / "src" / "lib.rt")
         for symbol in (
