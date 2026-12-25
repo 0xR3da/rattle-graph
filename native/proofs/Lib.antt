@@ -611,7 +611,7 @@ bfs_result_prefix n offsets targets source d1 d2 p1 p2 pe1 pe2 res =
 -- ---- Default tactics and handwritten function proofs
 
 -- An element that was found is in bounds, which rules out a row where `row_degree` stops early.
-pub ruleset default_tactic = (auto, at_bound, offset_le_edges)
+pub ruleset default_tactic = (auto, at_bound, offset_le_edges, length-replicate)
 
 pub ruleset build_csr-default_tactic = (auto, at_bound, monotone_step, targets_step)
 
@@ -642,3 +642,134 @@ row_degree-returns known =
         grind (auto, known.element-offsets-2.is, known.degree.ensures.value),
         omega,
         grind (auto, known.degree.ensures.value)))
+
+pub bfs_relax_row-edges-preserved : needs.bfs_relax_row-edges-preserved-goal
+bfs_relax_row-edges-preserved known =
+    let g = known.args.graph in
+    let (_, u_lt, _, _, _) = known.requires in
+    let (_, _, _, _, targets_ok) = known.ranges.graph-invariant.valid in
+    let (ge_start, _, loop) = known.edges.invariant in
+    let start = known.element-graph-offsets.value in
+    let end = known.element-graph-offsets-2.value in
+    let e = known.edges.e in
+    let v = known.element-graph-targets.value in
+    let at_v = known.element-graph-targets.is in
+    let v_lt : v < g.vertex_count = targets_ok e v (at_bound g.targets.now e at_v) at_v in
+    (omega only (ge_start, known.e.is),
+      omega only (known.edges-test.is, known.e.is),
+      elim known.match-current.branch [
+        | inl way ↦
+            let at_v_none : HasAt known.edges.dist v none =
+              known.element-dist.is ∙ ap some way.in-None.is in
+            rw (known.e.is, way.changed-is, way.dist-is, way.pred-is, way.pred_edge-is)
+              (bfs_row_step_none g.vertex_count g.offsets.now g.targets.now known.args.source
+                known.args.level known.args.u start end e v known.edges.changed
+                known.args.dist.old known.edges.dist known.args.pred.old known.edges.pred
+                known.args.pred_edge.old known.edges.pred_edge
+                u_lt v_lt known.element-graph-offsets.is known.element-graph-offsets-2.is
+                ge_start known.edges-test.is at_v at_v_none loop)
+        | inr way ↦
+            let at_v_some : HasAt known.edges.dist v (some way.in-Some.field-0) =
+              known.element-dist.is ∙ ap some way.in-Some.is in
+            rw (known.e.is, way.changed-is, way.dist-is, way.pred-is, way.pred_edge-is)
+              (bfs_row_step_some g.vertex_count g.offsets.now g.targets.now known.args.source
+                known.args.level known.args.u start e v way.in-Some.field-0 known.edges.changed
+                known.args.dist.old known.edges.dist known.args.pred.old known.edges.pred
+                known.args.pred_edge.old known.edges.pred_edge
+                at_v at_v_some loop)
+      ])
+
+pub bfs_relax_row-returns : needs.bfs_relax_row-returns-goal
+bfs_relax_row-returns known =
+    let g = known.args.graph in
+    let (_, le_end, loop) = known.edges.invariant in
+    let e_eq_end : known.edges.e ≡ known.element-graph-offsets-2.value =
+      omega only (le_end, known.edges-test.is) in
+    let loop_end = rw e_eq_end at loop in
+    rw (known.end-dist, known.end-pred, known.end-pred_edge)
+      (bfs_row_finish g.vertex_count g.offsets.now g.targets.now known.args.source
+        known.args.level known.args.u known.element-graph-offsets.value
+        known.element-graph-offsets-2.value known.edges.changed
+        known.args.dist.old known.edges.dist known.args.pred.old known.edges.pred
+        known.args.pred_edge.old known.edges.pred_edge
+        known.element-graph-offsets.is known.element-graph-offsets-2.is loop_end)
+
+pub bfs_into-levels-init : needs.bfs_into-levels-init-goal
+bfs_into-levels-init known =
+    let g = known.args.graph in
+    let (src_lt, len_d0, len_p0, len_pe0) = known.requires in
+    let no : Option ℕ = none in
+    let d_blank : known.borrow-fill_copies.new ≡ replicate g.vertex_count no =
+      known.fill_copies.ensures.value ∙ ap (λ k. replicate k no) len_d0 in
+    let p_blank : known.borrow-fill_copies-2.new ≡ replicate g.vertex_count no =
+      known.fill_copies-2.ensures.value ∙ ap (λ k. replicate k no) len_p0 in
+    let pe_blank : known.borrow-fill_copies-3.new ≡ replicate g.vertex_count no =
+      known.fill_copies-3.ensures.value ∙ ap (λ k. replicate k no) len_pe0 in
+    (omega only src_lt,
+      λ _. rw (d_blank, p_blank, pe_blank)
+        (bfs_init_outer g.vertex_count g.offsets.now g.targets.now known.args.source src_lt),
+      λ nope. absurd (grind only nope))
+
+pub bfs_into-levels-preserved : needs.bfs_into-levels-preserved-goal
+bfs_into-levels-preserved known =
+    let g = known.args.graph in
+    let (lvl_lt, if_lvl_true, _) = known.levels.invariant in
+    let outer = if_lvl_true known.levels-test.is in
+    let after = known.bfs_expand_level-changed.ensures.value in
+    elim known.if-changed.branch [
+      | inl way ↦
+          let lvl_next : known.if-changed.level ≡ known.levels.level + 1 =
+            way.level-is ∙ way.level.is in
+          let after_true = rw way.if-changed.is at after in
+          let (next_lt, next_outer) =
+            bfs_next_level g.vertex_count g.offsets.now g.targets.now known.args.source
+              known.levels.level known.levels.dist known.borrow-bfs_expand_level-2.new
+              known.levels.pred known.borrow-bfs_expand_level-3.new
+              known.levels.pred_edge known.borrow-bfs_expand_level.new
+              outer after_true in
+          (rw lvl_next next_lt,
+            λ _. rw lvl_next next_outer,
+            λ nope. absurd (grind only (way.if-changed.is, nope)))
+      | inr way ↦
+          let after_false = rw way.if-changed.is at after in
+          let done_bfs =
+            bfs_finish g.vertex_count g.offsets.now g.targets.now known.args.source
+              known.levels.level known.levels.dist known.borrow-bfs_expand_level-2.new
+              known.levels.pred known.borrow-bfs_expand_level-3.new
+              known.levels.pred_edge known.borrow-bfs_expand_level.new
+              lvl_lt outer after_false in
+          (rw way.level-is lvl_lt,
+            λ nope. absurd (grind only (way.if-changed.is, nope)),
+            λ _. done_bfs)
+    ]
+
+pub bfs_bounded-returns : needs.bfs_bounded-returns-goal
+bfs_bounded-returns known =
+    let g = known.args.graph in
+    let dist_eq : known.borrow-as_mut_slice.new
+        ≡ known.borrow-bfs_into-2.new ++ known.split_at_mut-dist_used.result.1.new =
+      known.as_mut_slice.ensures.after
+      ∙ known.end-value
+      ∙ known.split_at_mut-dist_used.ensures.writes_back
+      ∙ ap (λ it. it ++ known.split_at_mut-dist_used.result.1.new) known.end-dist_used in
+    let pred_eq : known.borrow-as_mut_slice-2.new
+        ≡ known.borrow-bfs_into-3.new ++ known.split_at_mut-pred_used.result.1.new =
+      known.as_mut_slice-2.ensures.after
+      ∙ known.end-value-2
+      ∙ known.split_at_mut-pred_used.ensures.writes_back
+      ∙ ap (λ it. it ++ known.split_at_mut-pred_used.result.1.new) known.end-pred_used in
+    let pred_edge_eq : known.borrow-as_mut_slice-3.new
+        ≡ known.borrow-bfs_into.new ++ known.split_at_mut-pred_edge_used.result.1.new =
+      known.as_mut_slice-3.ensures.after
+      ∙ known.end-value-3
+      ∙ known.split_at_mut-pred_edge_used.ensures.writes_back
+      ∙ ap (λ it. it ++ known.split_at_mut-pred_edge_used.result.1.new) known.end-pred_edge_used in
+    (refl,
+      known.if-n-gt64.is,
+      known.if-source-n.is,
+      rw (dist_eq, pred_eq, pred_edge_eq)
+        (bfs_result_prefix g.vertex_count g.offsets.now g.targets.now known.args.source
+          known.borrow-bfs_into-2.new known.split_at_mut-dist_used.result.1.new
+          known.borrow-bfs_into-3.new known.split_at_mut-pred_used.result.1.new
+          known.borrow-bfs_into.new known.split_at_mut-pred_edge_used.result.1.new
+          known.bfs_into.ensures.value))
