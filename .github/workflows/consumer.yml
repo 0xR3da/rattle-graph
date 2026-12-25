@@ -1,0 +1,109 @@
+name: Rattle downstream consumer
+
+on:
+  push:
+    branches: [ci/source-toolchain]
+    paths:
+      - .github/workflows/consumer.yml
+      - ci/consumer/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rattle-consumer-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: https://github.com/anthropics/rattle
+  UPSTREAM_SHA: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  EXPECTED_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+  CACHE_KEY: rattle-compiler-linux-x86_64-3237c1496bb7566637d2bacf51c67d8c984d4e56-f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+
+jobs:
+  consume:
+    if: github.ref == 'refs/heads/ci/source-toolchain'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check CPU, bazelisk, and add bounded swap
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -qw avx2 /proc/cpuinfo || { echo "ERROR: AVX2 required" >&2; exit 1; }
+          bazel_bin=$(command -v bazel) || { echo "ERROR: preinstalled bazel missing" >&2; exit 1; }
+          if ! command -v bazelisk >/dev/null 2>&1; then
+            mkdir -p "$HOME/.local/bin"
+            ln -sf "$bazel_bin" "$HOME/.local/bin/bazelisk"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
+          nproc; echo "bazel=$bazel_bin"; free -h; swapon --show || true; df -h / /mnt "$RUNNER_TEMP" 2>/dev/null || df -h /
+          [ "${GITHUB_ACTIONS:-}" = "true" ] || exit 0
+          cur_gib=$(awk '/^SwapTotal:/ {k = $2} END {printf "%.0f", int((k + 1048575) / 1048576)}' /proc/meminfo)
+          need=$((16 - cur_gib))
+          need=$((need > 12 ? 12 : need))
+          dir=/; avail=$(df -Pk / | awk 'NR==2 {printf "%.0f", int($4 / 1048576)}')
+          if [ -d /mnt ]; then
+            m_avail=$(df -Pk /mnt | awk 'NR==2 {printf "%.0f", int($4 / 1048576)}')
+            if [ "$m_avail" -gt "$avail" ]; then dir=/mnt; avail=$m_avail; fi
+          fi
+          safe=$((avail - 16))
+          add=$((need < safe ? need : safe))
+          if [ "$add" -ge 1 ]; then
+            swap="${dir%/}/rattle-consumer.swap"
+            sudo fallocate -l "${add}G" "$swap" && sudo chmod 600 "$swap" && sudo mkswap "$swap" && sudo swapon "$swap"
+          fi
+          free -h; swapon --show || true; df -h / /mnt 2>/dev/null || df -h /
+
+      - name: Restore verified compiler from branch cache
+        id: restore-compiler
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/rattle-toolchain/rattle
+          key: ${{ env.CACHE_KEY }}
+          fail-on-cache-miss: true
+
+      - name: Fetch upstream and install verified compiler
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.restore-compiler.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          [ "$CACHE_HIT" = "true" ] || { echo "ERROR: exact cache hit required (got: ${CACHE_HIT:-unset})" >&2; exit 1; }
+          cached="$HOME/.cache/rattle-toolchain/rattle"
+          [ -f "$cached" ] && [ ! -L "$cached" ] || { echo "ERROR: cached compiler missing or symlink" >&2; exit 1; }
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$cached" | sha256sum -c --strict -
+          upstream="${RUNNER_TEMP}/rattle-upstream"
+          git init "$upstream"
+          git -C "$upstream" remote add origin "$UPSTREAM_REPO"
+          git -C "$upstream" fetch --depth 1 origin "$UPSTREAM_SHA"
+          git -C "$upstream" checkout --detach FETCH_HEAD
+          [ "$(git -C "$upstream" rev-parse HEAD)" = "$UPSTREAM_SHA" ] || { echo "ERROR: upstream SHA mismatch" >&2; exit 1; }
+          install -D -m 0755 "$cached" "${upstream}/rattle/build/rattle"
+
+      - name: Fetch consumer source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_repo="${RUNNER_TEMP}/ci-repo"
+          git init "$ci_repo"
+          git -C "$ci_repo" remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git -C "$ci_repo" fetch --depth 1 origin "$GITHUB_SHA"
+          git -C "$ci_repo" checkout --detach FETCH_HEAD
+          [ "$(git -C "$ci_repo" rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "ERROR: CI repo SHA mismatch" >&2; exit 1; }
+
+      - name: Run ci/consumer/check.sh
+        shell: bash
+        run: |
+          set -euo pipefail
+          date -u
+          bash "${RUNNER_TEMP}/ci-repo/ci/consumer/check.sh" "${RUNNER_TEMP}/rattle-upstream" --jobs=2
+          date -u
+
+      - name: Post-run diagnostics
+        if: always()
+        shell: bash
+        run: |
+          date -u; free -h || true; swapon --show || true; df -h / /mnt "$RUNNER_TEMP" 2>/dev/null || true
+          ls -lh "${RUNNER_TEMP}/rattle-upstream/rattle/build/rattle" 2>/dev/null || true
+          git -C "${RUNNER_TEMP}/rattle-upstream" rev-parse HEAD 2>/dev/null || true

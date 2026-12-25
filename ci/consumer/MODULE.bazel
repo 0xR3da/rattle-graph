@@ -1,0 +1,22 @@
+"""A project outside both repositories that takes their packages from the Rattle on Legs registry.
+
+check.sh says where Rattle is, with --override_module. All other modules come from the BCR.
+"""
+
+module(name = "rattle_consumer")
+
+bazel_dep(name = "rattle")
+bazel_dep(name = "rattle_graph", version = "0.0.0-20261222")
+bazel_dep(name = "rattle_linalg", version = "0.0.0-20261222")
+
+LEGS_REGISTRY = "https://rattle.onle.gs"
+
+# These two may come from nowhere else, and nothing else may come from there.
+single_version_override(
+    module_name = "rattle_graph",
+    registry = LEGS_REGISTRY,
+)
+single_version_override(
+    module_name = "rattle_linalg",
+    registry = LEGS_REGISTRY,
+)

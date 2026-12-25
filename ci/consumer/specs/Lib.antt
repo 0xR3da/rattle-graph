@@ -1,0 +1,2 @@
+-- The published crate's definition, and not a copy of it.
+pub from Rattle.dense.specs use matvec

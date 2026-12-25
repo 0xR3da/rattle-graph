@@ -1,0 +1,21 @@
+//! Calls both published crates, and is proved from their contracts alone.
+
+#[cfg(test)]
+mod tests;
+
+use csr::row_degree;
+use dense::matvec;
+
+/// This is total only because `row_degree` is.
+#[total]
+pub fn out_degree(offsets: &[usize], edges: usize, u: usize) -> Option<usize> {
+    row_degree(offsets, edges, u)
+}
+
+/// `specs.matvec` is `dense`'s own, so this follows from `matvec`'s contract.
+#[total]
+pub fn product(m: [[u8; 2]; 2], x: [u8; 2]) -> [u32; 2]
+    ensures { result ≡ specs.matvec m x }
+{
+    matvec(m, x)
+}
