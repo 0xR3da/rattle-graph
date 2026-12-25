@@ -74,6 +74,108 @@ class NoBypass(unittest.TestCase):
                 if "Copy" in traits:
                     self.assertIn("Clone", traits, f"{path}: {match.group(0)} must also derive Clone")
 
+    def test_antt_clause_arities_are_consistent(self):
+        def tokenize_lhs(expr):
+            tokens, i, n = [], 0, len(expr)
+            while i < n:
+                while i < n and expr[i].isspace():
+                    i += 1
+                if i >= n:
+                    break
+                if expr[i] in "({":
+                    open_ch, close_ch = expr[i], ")" if expr[i] == "(" else "}"
+                    depth, start, i = 1, i, i + 1
+                    while i < n and depth > 0:
+                        if expr[i] == open_ch:
+                            depth += 1
+                        elif expr[i] == close_ch:
+                            depth -= 1
+                        i += 1
+                    tokens.append(expr[start:i])
+                else:
+                    start = i
+                    while i < n and not expr[i].isspace() and expr[i] not in "(){}":
+                        i += 1
+                    tokens.append(expr[start:i])
+            return tokens
+
+        files = [*NATIVE.glob("specs/**/*.antt"), *NATIVE.glob("proofs/**/*.antt")]
+        self.assertTrue(files)
+        for path in files:
+            lines = without_comments(path).splitlines()
+            clauses = {}
+            i = 0
+            while i < len(lines):
+                line = lines[i]
+                # Match top-level or mod-indented defining equations (skip type sigs, keywords, records).
+                m = re.match(r"^(  )?([a-zA-Z_][a-zA-Z0-9_-]*)\s+([^:=]*?)(?:=(.*))?$", line)
+                if m and m.group(2) not in (
+                    "from", "pub", "use", "mod", "abbrev", "unfolding", "let", "in", "where", "record", "elim"
+                ):
+                    name = m.group(2)
+                    lhs = m.group(3)
+                    has_eq = m.group(4) is not None
+                    # Handle multi-line clause headers before `=`.
+                    j = i
+                    while not has_eq and j + 1 < len(lines) and lines[j + 1].startswith("    "):
+                        j += 1
+                        nxt = lines[j].strip()
+                        if "=" in nxt:
+                            lhs += " " + nxt.split("=", 1)[0]
+                            has_eq = True
+                        else:
+                            lhs += " " + nxt
+                    if has_eq:
+                        toks = tokenize_lhs(lhs.strip())
+                        clauses.setdefault(name, []).append((i + 1, len(toks)))
+                        i = j
+                i += 1
+            for name, entries in clauses.items():
+                arities = {count for _, count in entries}
+                self.assertEqual(
+                    len(arities),
+                    1,
+                    f"{path}: inconsistent clause arities for `{name}`: {entries}",
+                )
+
+    def test_invariants_measures_reference_live_names(self):
+        lib_text = without_comments(NATIVE / "src" / "lib.rt")
+        inv_text = without_comments(NATIVE / "proofs" / "Invariants.antt")
+        # Extract each function body from lib.rt and check its loop measures in Invariants.antt.
+        fn_blocks = re.split(r"(?=^#\[total\]\npub fn )", lib_text, flags=re.M)
+        fn_map = {}
+        for block in fn_blocks:
+            m = re.match(r"^#\[total\]\npub fn ([a-zA-Z0-9_]+)(?:<[^>]*>)?\(([^)]*)\)", block)
+            if m:
+                params = {
+                    p.split(":")[0].strip().removeprefix("mut ").strip()
+                    for p in m.group(2).split(",")
+                    if ":" in p
+                }
+                fn_map[m.group(1)] = (params, block)
+
+        for inv_match in re.finditer(
+            r"abbrev pub ([a-zA-Z0-9_]+)\s*:.*?=\s*record\s*\{(.*?)\n\}", inv_text, re.S
+        ):
+            fn_name, rec_body = inv_match.group(1), inv_match.group(2)
+            self.assertIn(fn_name, fn_map)
+            params, fn_body = fn_map[fn_name]
+            for m_match in re.finditer(
+                r"([a-zA-Z0-9_]+)-measure\s*=\s*λ\s*([a-zA-Z0-9_]+)\.\s*([^;]+);", rec_body
+            ):
+                label, var, expr = m_match.group(1), m_match.group(2), m_match.group(3)
+                loop_m = re.search(rf"'{re.escape(label)}:\s*while\b(.*)", fn_body, re.S)
+                self.assertIsNotNone(loop_m, f"loop '{label} not found in {fn_name}")
+                loop_tail = loop_m.group(1)
+                for field in re.findall(rf"\b{re.escape(var)}\.([a-zA-Z0-9_]+)\b", expr):
+                    if field == "args":
+                        continue
+                    self.assertTrue(
+                        field in params or re.search(rf"\b{re.escape(field)}\b", loop_tail),
+                        f"Invariants.antt: {fn_name}.{label}-measure uses `{var}.{field}`, "
+                        f"which is neither a parameter nor live in loop '{label}",
+                    )
+
     def test_native_csr_and_bfs_artifacts_present(self):
         lib = without_comments(NATIVE / "src" / "lib.rt")
         for symbol in (

@@ -15,9 +15,10 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use
     at_bound, at_set_other, at_set_same, has_some, same_or_not
 from Rattle.core.specs.Sequences.Slice use HasAt
 from native.List use
-    get_elem?, length, length-replicate, length-set, replicate, set, take_left
+    get_elem?, length, length-replicate, length-set, length-take, length-take_of_le, replicate,
+    set, take, take_left
 from std.Bool use Bool, false, true
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -169,14 +170,14 @@ grounded_entry_extend :
     → HasAt dist v none
     → GroundedEntry n offsets targets dist source w dw pv pe
     → GroundedEntry n offsets targets (set dist v (some new_d)) source w dw pv pe
-grounded_entry_extend _ _ _ _ _ _ _ none none none _ holds = holds
-grounded_entry_extend _ _ _ _ _ _ _ none none (some _) _ holds = holds
-grounded_entry_extend _ _ _ _ _ _ _ none (some _) _ _ holds = holds
-grounded_entry_extend _ _ _ _ _ _ _ (some zero) none none _ holds = holds
-grounded_entry_extend _ _ _ _ _ _ _ (some zero) none (some _) _ holds = holds
-grounded_entry_extend _ _ _ _ _ _ _ (some zero) (some _) _ _ holds = holds
-grounded_entry_extend _ _ _ _ _ _ _ (some (suc _)) none _ _ holds = holds
-grounded_entry_extend _ _ _ _ _ _ _ (some (suc _)) (some _) none _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ _ none none none _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ _ none none (some _) _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ _ none (some _) _ _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ _ (some zero) none none _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ _ (some zero) none (some _) _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ _ (some zero) (some _) _ _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ _ (some (suc _)) none _ _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ _ (some (suc _)) (some _) none _ holds = holds
 grounded_entry_extend n offsets targets _ v new_d _ dist (some (suc q)) (some p) (some e)
     at_v_none holds =
     let (p_lt_n, edge_p, at_p) = holds in
@@ -202,16 +203,16 @@ grounded_set_next n offsets targets source level u e v dist pred pred_edge
           let d_in : v < length dist = omega only (v_lt_n, len_d) in
           let p_in : v < length pred = omega only (v_lt_n, len_p) in
           let pe_in : v < length pred_edge = omega only (v_lt_n, len_pe) in
-          let dw_eq : dw ≡ some (level + 1) =
-            cc only (same, at_dw, at_set_same dist v (some (level + 1)) d_in) in
+          let next : level + 1 ≡ suc level = omega only in
+          let dw_eq : dw ≡ some (suc level) =
+            cc only (same, at_dw, at_set_same dist v (some (level + 1)) d_in) ∙ ap some next in
           let pw_eq : pw ≡ some u = cc only (same, at_pw, at_set_same pred v (some u) p_in) in
           let pew_eq : pew ≡ some e =
             cc only (same, at_pew, at_set_same pred_edge v (some e) pe_in) in
-          let next : level + 1 ≡ suc level = omega only in
           let u_ne_v : u ≢ v = λ eq. grind only (eq, at_u, at_v_none) in
           let at_u' : HasAt dist' u (some level) =
             at_set_other dist v u (some (level + 1)) u_ne_v ∙ at_u in
-          rw (same, dw_eq, pw_eq, pew_eq, next) (u_lt_n, edge_uv, at_u')
+          rw (same, dw_eq, pw_eq, pew_eq) (u_lt_n, edge_uv, at_u')
       | inr other ↦
           let at_dw0 : HasAt dist w dw =
             sym (at_set_other dist v w (some (level + 1)) other) ∙ at_dw in
@@ -580,6 +581,33 @@ unreachable_no_path n offsets targets source dist pred pred_edge valid res v k a
       dist_le_path n offsets targets source dist pred pred_edge valid res v k walk in
     grind only (at_none, at_some)
 
+pub take_prefix_len : {A : Type 0} (list more : List A) (count : ℕ)
+    → length list ≡ count
+    → take count (list ++ more) ≡ list
+take_prefix_len list more count is_len = before_pushed list more count (sym is_len)
+
+pub grounded_entry_eq :
+    (n : ℕ) (offsets targets : List ℕ) (d1 d2 : List (Option ℕ)) (source v : ℕ)
+    (dv pv pe : Option ℕ)
+    → d1 ≡ d2
+    → GroundedEntry n offsets targets d1 source v dv pv pe
+    → GroundedEntry n offsets targets d2 source v dv pv pe
+grounded_entry_eq n offsets targets _ _ source v dv pv pe eq holds =
+    subst (λ d. GroundedEntry n offsets targets d source v dv pv pe) eq holds
+
+pub bfs_result_prefix :
+    (n : ℕ) (offsets targets : List ℕ) (source : ℕ)
+    (d1 d2 p1 p2 pe1 pe2 : List (Option ℕ))
+    → IsBfsResult n offsets targets source d1 p1 pe1
+    → IsBfsResult n offsets targets source
+        (take n (d1 ++ d2)) (take n (p1 ++ p2)) (take n (pe1 ++ pe2))
+bfs_result_prefix n offsets targets source d1 d2 p1 p2 pe1 pe2 res =
+    let (len_d, len_p, len_pe, _, _, _, _) = res in
+    let eq_d : take n (d1 ++ d2) ≡ d1 = take_prefix_len d1 d2 n len_d in
+    let eq_p : take n (p1 ++ p2) ≡ p1 = take_prefix_len p1 p2 n len_p in
+    let eq_pe : take n (pe1 ++ pe2) ≡ pe1 = take_prefix_len pe1 pe2 n len_pe in
+    rw (eq_d, eq_p, eq_pe) res
+
 -- ---- Default tactics and handwritten function proofs
 
 -- An element that was found is in bounds, which rules out a row where `row_degree` stops early.
@@ -592,16 +620,18 @@ pub ruleset csr_row_degree-default_tactic = (auto, at_bound, offset_le_edges)
 pub ruleset csr_row_targets-default_tactic = (auto, at_bound, offset_le_edges)
 
 pub ruleset bfs_relax_row-default_tactic = (auto, at_bound, at_set_eq, at_set_ne, offset_le_edges,
-    count_some_le_length, count_some_set_none, level_plus_one_lt_n, grounded_set_next,
+    length-set, count_some_le_length, count_some_set_none, level_plus_one_lt_n, grounded_set_next,
     bfs_row_step_none, bfs_row_step_some, bfs_row_finish)
 
 pub ruleset bfs_expand_level-default_tactic = (auto, at_bound, relaxed_at_skip, relaxed_below_step)
 
-pub ruleset bfs_into-default_tactic = (auto, at_bound, at_replicate, length-replicate,
+pub ruleset bfs_into-default_tactic = (auto, at_bound, at_replicate, length-replicate, length-set,
     count_some_le_length, count_some_replicate_none, count_some_set_none,
     bfs_init_outer, bfs_next_level, bfs_finish)
 
-pub ruleset bfs_bounded-default_tactic = (auto, at_bound, before_pushed, take_left, length-replicate)
+pub ruleset bfs_bounded-default_tactic = (auto, at_bound, before_pushed, take_left,
+    take_prefix_len, length-replicate, length-take, length-take_of_le,
+    grounded_entry_eq, bfs_result_prefix)
 
 -- The row starts at the first offset that was read. The inner tuple is its `IsRow`.
 -- The default tactic is for every other goal.

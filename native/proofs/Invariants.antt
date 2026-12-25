@@ -44,12 +44,14 @@ bfs_expand_level = record {
 abbrev pub bfs_into : asked_for.bfs_into-given
 bfs_into = record {
   levels = λ now.
-      now.level < now.n
+      now.level < now.args.graph.vertex_count
       × (now.changed ≡ true
-          → BfsOuterState now.n now.args.graph.offsets.now now.args.graph.targets.now
-              now.args.source now.level now.dist.old now.pred.old now.pred_edge.old)
+          → BfsOuterState now.args.graph.vertex_count now.args.graph.offsets.now
+              now.args.graph.targets.now now.args.source now.level now.dist.old now.pred.old
+              now.pred_edge.old)
       × (now.changed ≡ false
-          → IsBfsResult now.n now.args.graph.offsets.now now.args.graph.targets.now
-              now.args.source now.dist.old now.pred.old now.pred_edge.old);
-  levels-measure = λ now. cond now.changed (now.n - now.level) 0;
+          → IsBfsResult now.args.graph.vertex_count now.args.graph.offsets.now
+              now.args.graph.targets.now now.args.source now.dist.old now.pred.old
+              now.pred_edge.old);
+  levels-measure = λ now. cond now.changed (now.graph.vertex_count - now.level) 0;
 }
