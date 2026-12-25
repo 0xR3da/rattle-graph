@@ -4,6 +4,6 @@ check.sh says where Rattle is, with --override_module. This names no version, so
 fetched in its place if that is missing.
 """
 
-module(name = "rattle_graph")
+module(name = "rattle_graph", version = "0.1.0")
 
 bazel_dep(name = "rattle")
