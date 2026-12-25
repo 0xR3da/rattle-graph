@@ -1,7 +1,13 @@
--- What the contracts of `csr` say. A clause sees a slice as the list of its elements.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from Rattle.core.specs.Sequences.Slice use HasAt
-from std.List use List
+-- What the contracts of `csr` say. A clause sees a slice or array as the list of its elements.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+pub from Rattle.core.specs.Sequences.Slice use HasAt, between
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Slice 1: Row degree
 
 -- Row `u` is `offsets[u]..offsets[u + 1]`, which has to be a range of the edges.
 abbrev pub IsRow : List ℕ → (edges u start end : ℕ) → Type 0
@@ -15,3 +21,260 @@ HasDegree offsets edges u degree = (start : ℕ) × IsRow offsets edges u start 
 abbrev pub HasNoRow : List ℕ → (edges u : ℕ) → Type 0
 HasNoRow offsets edges u =
     (start end : ℕ) → HasAt offsets u start → HasAt offsets (u + 1) end → start ≤ end → end ≤ edges → ⊥
+
+-- ---- Validated CSR invariants (docs/contracts.md section 1, unweighted properties 1-4)
+
+abbrev pub max_bfs_vertices : ℕ
+max_bfs_vertices = 64
+
+-- Adjacent offsets are non-decreasing for vertices `0..end`.
+abbrev pub MonotoneBefore : List ℕ → (end : ℕ) → Type 0
+MonotoneBefore offsets end =
+    (u a b : ℕ) → u < end → HasAt offsets u a → HasAt offsets (u + 1) b → a ≤ b
+
+-- Edge targets at indices `0..end` all name vertices below `n`.
+abbrev pub TargetsInBoundsBefore : (n : ℕ) → List ℕ → (end : ℕ) → Type 0
+TargetsInBoundsBefore n targets end =
+    (e v : ℕ) → e < end → HasAt targets e v → v < n
+
+-- Base unweighted CSR validity: length, boundary anchors, monotonicity, and target bounds.
+abbrev pub IsValidCsr : (n : ℕ) (offsets targets : List ℕ) → Type 0
+IsValidCsr n offsets targets =
+    (length offsets ≡ n + 1)
+    × HasAt offsets 0 0
+    × HasAt offsets n (length targets)
+    × MonotoneBefore offsets n
+    × TargetsInBoundsBefore n targets (length targets)
+
+-- Existential-free row degree specification; proved equivalent to `HasDegree` on valid CSRs.
+abbrev pub IsRowDegree : List ℕ → (edges u deg : ℕ) → Type 0
+IsRowDegree offsets edges u deg =
+    (start end : ℕ) → HasAt offsets u start → HasAt offsets (u + 1) end
+    → (start + deg ≡ end) × end ≤ edges
+
+-- ---- Directed edges and walks
+
+-- Explicit-edge-index form (existential-free): edge index `e` lies in row `u` and points to `v`.
+abbrev pub HasEdgeAt : (offsets targets : List ℕ) (u e v : ℕ) → Type 0
+HasEdgeAt offsets targets u e v =
+    (start end : ℕ) → HasAt offsets u start → HasAt offsets (u + 1) end
+    → start ≤ e × e < end × HasAt targets e v
+
+-- Existential directed edge `(u, v)` in the CSR graph.
+abbrev pub HasEdge : (offsets targets : List ℕ) (u v : ℕ) → Type 0
+HasEdge offsets targets u v =
+    (start end e : ℕ)
+    × HasAt offsets u start
+    × HasAt offsets (u + 1) end
+    × start ≤ e
+    × e < end
+    × HasAt targets e v
+
+-- A directed walk of `steps` edges from `source` to `v`.
+pub data Path (offsets targets : List ℕ) (source : ℕ) : (v steps : ℕ) → Type 0 where
+  here : Path offsets targets source source 0
+  step : (u v k : ℕ) → Path offsets targets source u k → HasEdge offsets targets u v
+      → Path offsets targets source v (suc k)
+
+-- ---- Slice 2: Unweighted BFS shortest-distance contract
+
+-- Number of discovered (`some`) vertices in a distance list.
+abbrev pub count_some : List (Option ℕ) → ℕ
+count_some [] = 0
+count_some (none ∷ rest) = count_some rest
+count_some (some _ ∷ rest) = suc (count_some rest)
+
+-- Existential-free upper bound on an optional distance: must be finite and `≤ bound`.
+abbrev pub DistLe : Option ℕ → ℕ → Type 0
+DistLe (some e) bound = e ≤ bound
+DistLe none _ = ⊥
+
+-- Every discovered vertex has distance at most `bound`.
+abbrev pub LevelBound : List (Option ℕ) → (bound : ℕ) → Type 0
+LevelBound dist bound = (v d : ℕ) → HasAt dist v (some d) → d ≤ bound
+
+-- Every discovered vertex has distance strictly less than `n` (proof target B3).
+abbrev pub BoundedDist : (n : ℕ) → List (Option ℕ) → Type 0
+BoundedDist n dist = (v d : ℕ) → HasAt dist v (some d) → d < n
+
+-- Triangle inequality for every outgoing edge from vertices with distance `< limit`.
+abbrev pub RelaxedBelow :
+    (n : ℕ) (offsets targets : List ℕ) (dist : List (Option ℕ)) (limit : ℕ) → Type 0
+RelaxedBelow n offsets targets dist limit =
+    (u e v d : ℕ) (dv : Option ℕ)
+    → u < n → d < limit
+    → HasEdgeAt offsets targets u e v
+    → HasAt dist u (some d)
+    → HasAt dist v dv
+    → DistLe dv (d + 1)
+
+-- Triangle inequality for every outgoing edge from vertices `u < u_bound` at distance `level`.
+abbrev pub RelaxedAtBefore :
+    (n : ℕ) (offsets targets : List ℕ) (dist : List (Option ℕ)) (level u_bound : ℕ) → Type 0
+RelaxedAtBefore n offsets targets dist level u_bound =
+    (u e v : ℕ) (dv : Option ℕ)
+    → u < u_bound → u < n
+    → HasEdgeAt offsets targets u e v
+    → HasAt dist u (some level)
+    → HasAt dist v dv
+    → DistLe dv (level + 1)
+
+-- Triangle inequality for edge indices `start ≤ e < e_bound` of a row at distance `level`.
+abbrev pub RelaxedEdgesBefore :
+    (targets : List ℕ) (dist : List (Option ℕ)) (level start e_bound : ℕ) → Type 0
+RelaxedEdgesBefore targets dist level start e_bound =
+    (e v : ℕ) (dv : Option ℕ)
+    → start ≤ e → e < e_bound
+    → HasAt targets e v
+    → HasAt dist v dv
+    → DistLe dv (level + 1)
+
+-- Full triangle inequality across every edge (existential-free form of postcondition 2).
+abbrev pub EdgesRelaxed : (n : ℕ) (offsets targets : List ℕ) (dist : List (Option ℕ)) → Type 0
+EdgesRelaxed n offsets targets dist =
+    (u e v d : ℕ) (dv : Option ℕ)
+    → u < n
+    → HasEdgeAt offsets targets u e v
+    → HasAt dist u (some d)
+    → HasAt dist v dv
+    → DistLe dv (d + 1)
+
+-- Groundedness of a single vertex `v` given `(dist[v], pred[v], pred_edge[v])`.
+abbrev pub GroundedEntry :
+    (n : ℕ) (offsets targets : List ℕ) (dist : List (Option ℕ)) (source v : ℕ)
+    (dv pv pe : Option ℕ) → Type 0
+GroundedEntry _ _ _ _ _ _ none none none = Unit {0}
+GroundedEntry _ _ _ _ _ _ none none (some _) = ⊥
+GroundedEntry _ _ _ _ _ _ none (some _) _ = ⊥
+GroundedEntry _ _ _ _ source v (some zero) none none = v ≡ source
+GroundedEntry _ _ _ _ _ _ (some zero) none (some _) = ⊥
+GroundedEntry _ _ _ _ _ _ (some zero) (some _) _ = ⊥
+GroundedEntry _ _ _ _ _ _ (some (suc _)) none _ = ⊥
+GroundedEntry _ _ _ _ _ _ (some (suc _)) (some _) none = ⊥
+GroundedEntry n offsets targets dist _ v (some (suc q)) (some p) (some e) =
+    p < n × HasEdgeAt offsets targets p e v × HasAt dist p (some q)
+
+-- Every vertex is grounded by its parent-vertex and edge-index witness (existential-free postcondition 3).
+abbrev pub GroundedBy :
+    (n : ℕ) (offsets targets : List ℕ) (source : ℕ)
+    (dist pred pred_edge : List (Option ℕ)) → Type 0
+GroundedBy n offsets targets source dist pred pred_edge =
+    (v : ℕ) (dv pv pe : Option ℕ)
+    → HasAt dist v dv
+    → HasAt pred v pv
+    → HasAt pred_edge v pe
+    → GroundedEntry n offsets targets dist source v dv pv pe
+
+-- Complete BFS postcondition: shape, source base case, B3 bound, B2 triangle inequality, B2 groundedness.
+abbrev pub IsBfsResult :
+    (n : ℕ) (offsets targets : List ℕ) (source : ℕ)
+    (dist pred pred_edge : List (Option ℕ)) → Type 0
+IsBfsResult n offsets targets source dist pred pred_edge =
+    (length dist ≡ n)
+    × (length pred ≡ n)
+    × (length pred_edge ≡ n)
+    × HasAt dist source (some 0)
+    × BoundedDist n dist
+    × EdgesRelaxed n offsets targets dist
+    × GroundedBy n offsets targets source dist pred pred_edge
+
+-- Outer BFS state before expanding vertices at distance `level`.
+abbrev pub BfsOuterState :
+    (n : ℕ) (offsets targets : List ℕ) (source level : ℕ)
+    (dist pred pred_edge : List (Option ℕ)) → Type 0
+BfsOuterState n offsets targets source level dist pred pred_edge =
+    (length dist ≡ n)
+    × (length pred ≡ n)
+    × (length pred_edge ≡ n)
+    × HasAt dist source (some 0)
+    × (level + 1 ≤ count_some dist)
+    × LevelBound dist level
+    × RelaxedBelow n offsets targets dist level
+    × GroundedBy n offsets targets source dist pred pred_edge
+
+-- Precondition for relaxing row `u` during expansion of `level`.
+abbrev pub BfsRowPre :
+    (n : ℕ) (offsets targets : List ℕ) (source level u : ℕ)
+    (dist pred pred_edge : List (Option ℕ)) → Type 0
+BfsRowPre n offsets targets source level u dist pred pred_edge =
+    (length dist ≡ n)
+    × (length pred ≡ n)
+    × (length pred_edge ≡ n)
+    × HasAt dist source (some 0)
+    × (level + 1 ≤ count_some dist)
+    × LevelBound dist (level + 1)
+    × RelaxedBelow n offsets targets dist level
+    × RelaxedAtBefore n offsets targets dist level u
+    × GroundedBy n offsets targets source dist pred pred_edge
+
+-- Loop invariant of `bfs_relax_row` at edge index `e` in `start..end`.
+abbrev pub BfsRowLoop :
+    (n : ℕ) (offsets targets : List ℕ) (source level u start e : ℕ) (changed : Bool)
+    (dist0 dist pred0 pred pred_edge0 pred_edge : List (Option ℕ)) → Type 0
+BfsRowLoop n offsets targets source level u start e changed dist0 dist pred0 pred pred_edge0 pred_edge =
+    (length dist ≡ n)
+    × (length pred ≡ n)
+    × (length pred_edge ≡ n)
+    × HasAt dist source (some 0)
+    × HasAt dist u (some level)
+    × (level + 1 ≤ count_some dist)
+    × (count_some dist0 ≤ count_some dist)
+    × LevelBound dist (level + 1)
+    × RelaxedBelow n offsets targets dist level
+    × RelaxedAtBefore n offsets targets dist level u
+    × RelaxedEdgesBefore targets dist level start e
+    × GroundedBy n offsets targets source dist pred pred_edge
+    × (changed ≡ true → count_some dist0 < count_some dist)
+    × (changed ≡ false → (dist ≡ dist0) × (pred ≡ pred0) × (pred_edge ≡ pred_edge0))
+
+-- Postcondition of `bfs_relax_row` after scanning all outgoing edges of vertex `u`.
+abbrev pub BfsRowPost :
+    (n : ℕ) (offsets targets : List ℕ) (source level u : ℕ) (changed : Bool)
+    (dist0 dist pred0 pred pred_edge0 pred_edge : List (Option ℕ)) → Type 0
+BfsRowPost n offsets targets source level u changed dist0 dist pred0 pred pred_edge0 pred_edge =
+    (length dist ≡ n)
+    × (length pred ≡ n)
+    × (length pred_edge ≡ n)
+    × HasAt dist source (some 0)
+    × (level + 1 ≤ count_some dist)
+    × (count_some dist0 ≤ count_some dist)
+    × LevelBound dist (level + 1)
+    × RelaxedBelow n offsets targets dist level
+    × RelaxedAtBefore n offsets targets dist level (u + 1)
+    × GroundedBy n offsets targets source dist pred pred_edge
+    × (changed ≡ true → count_some dist0 < count_some dist)
+    × (changed ≡ false → (dist ≡ dist0) × (pred ≡ pred0) × (pred_edge ≡ pred_edge0))
+
+-- Loop invariant of `bfs_expand_level` at vertex `u` in `0..n`.
+abbrev pub BfsLevelState :
+    (n : ℕ) (offsets targets : List ℕ) (source level u : ℕ) (changed : Bool)
+    (dist0 dist pred0 pred pred_edge0 pred_edge : List (Option ℕ)) → Type 0
+BfsLevelState n offsets targets source level u changed dist0 dist pred0 pred pred_edge0 pred_edge =
+    (length dist ≡ n)
+    × (length pred ≡ n)
+    × (length pred_edge ≡ n)
+    × HasAt dist source (some 0)
+    × (level + 1 ≤ count_some dist)
+    × (count_some dist0 ≤ count_some dist)
+    × LevelBound dist (level + 1)
+    × RelaxedBelow n offsets targets dist level
+    × RelaxedAtBefore n offsets targets dist level u
+    × GroundedBy n offsets targets source dist pred pred_edge
+    × (changed ≡ true → count_some dist0 < count_some dist)
+    × (changed ≡ false → (dist ≡ dist0) × (pred ≡ pred0) × (pred_edge ≡ pred_edge0))
+
+-- Postcondition of `bfs_expand_level` after scanning all vertices at distance `level`.
+abbrev pub BfsAfterLevel :
+    (n : ℕ) (offsets targets : List ℕ) (source level : ℕ) (changed : Bool)
+    (dist0 dist pred0 pred pred_edge0 pred_edge : List (Option ℕ)) → Type 0
+BfsAfterLevel n offsets targets source level changed dist0 dist pred0 pred pred_edge0 pred_edge =
+    (length dist ≡ n)
+    × (length pred ≡ n)
+    × (length pred_edge ≡ n)
+    × HasAt dist source (some 0)
+    × (level + 1 ≤ count_some dist)
+    × LevelBound dist (level + 1)
+    × RelaxedBelow n offsets targets dist (level + 1)
+    × GroundedBy n offsets targets source dist pred pred_edge
+    × (changed ≡ true → count_some dist0 < count_some dist)
+    × (changed ≡ false → (dist ≡ dist0) × (pred ≡ pred0) × (pred_edge ≡ pred_edge0))

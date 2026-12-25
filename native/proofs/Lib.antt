@@ -1,11 +1,607 @@
+-- Proofs and helper lemmas for `csr`: Slice 1 row degree, validated CSR invariants,
+-- level-synchronous BFS transitions, and B4 shortest-path optimality theorems.
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.csr.crate.needs {𝓁} as needs
+from Rattle.csr.specs use
+    BfsAfterLevel, BfsOuterState, BfsRowLoop, BfsRowPost, BoundedDist, DistLe, EdgesRelaxed,
+    GroundedBy, GroundedEntry, HasDegree, HasEdge, HasEdgeAt, IsBfsResult, IsRowDegree, IsValidCsr,
+    LevelBound, MonotoneBefore, Path, RelaxedAtBefore, RelaxedBelow, RelaxedEdgesBefore,
+    TargetsInBoundsBefore, count_some, here, step
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Lemmas.Lists use at_replicate, before_pushed
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_set_other, at_set_same, has_some, same_or_not
+from Rattle.core.specs.Sequences.Slice use HasAt
+from native.List use
+    get_elem?, length, length-replicate, length-set, replicate, set, take_left
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- List and `count_some` lemmas
+
+mod _ {A : Type 0} where
+  pub at_set_eq : (list : List A) (i : ℕ) (x : A) (k : ℕ)
+      → k < length list
+      → k ≡ i
+      → get_elem? (set list i x) k ≡ some x
+  at_set_eq list i x k inside same =
+      rw same (at_set_same list i x (subst (λ j. j < length list) same inside))
+
+  pub at_set_ne : (list : List A) (i : ℕ) (x : A) (k : ℕ)
+      → k ≢ i
+      → get_elem? (set list i x) k ≡ get_elem? list k
+  at_set_ne list i x k other = at_set_other list i k x other
+
+pub count_some_le_length : (xs : List (Option ℕ)) → count_some xs ≤ length xs
+count_some_le_length [] = omega
+count_some_le_length (none ∷ rest) = omega only (count_some_le_length rest)
+count_some_le_length (some _ ∷ rest) = omega only (count_some_le_length rest)
+
+pub count_some_replicate_none : (k : ℕ) → count_some (replicate k none) ≡ 0
+unfolding replicate
+count_some_replicate_none zero = refl
+count_some_replicate_none (suc k) = count_some_replicate_none k
+
+pub count_some_set_none : (xs : List (Option ℕ)) (i d : ℕ)
+    → HasAt xs i none
+    → count_some (set xs i (some d)) ≡ suc (count_some xs)
+count_some_set_none [] _ _ found = absurd (grind only found)
+count_some_set_none (none ∷ _) zero _ _ = refl
+count_some_set_none (some _ ∷ _) zero _ found = absurd (grind only found)
+count_some_set_none (none ∷ rest) (suc i) d found = count_some_set_none rest i d found
+count_some_set_none (some _ ∷ rest) (suc i) d found =
+    ap suc (count_some_set_none rest i d found)
+
+pub level_plus_one_lt_n : (dist : List (Option ℕ)) (n level v : ℕ)
+    → length dist ≡ n
+    → level + 1 ≤ count_some dist
+    → HasAt dist v none
+    → level + 1 < n
+level_plus_one_lt_n dist n level v is_len ge_level at_none =
+    let next = count_some_set_none dist v 0 at_none in
+    let bound = count_some_le_length (set dist v (some 0)) in
+    let same_len = length-set dist v (some 0) in
+    omega only (is_len, ge_level, next, bound, same_len)
+
+-- ---- CSR invariant lemmas
+
+pub monotone_step : (offsets : List ℕ) (u a b : ℕ)
+    → MonotoneBefore offsets u
+    → HasAt offsets u a
+    → HasAt offsets (u + 1) b
+    → a ≤ b
+    → MonotoneBefore offsets (u + 1)
+monotone_step offsets u a b before at_u at_next le_ab i x y below at_i at_i1 =
+    elim (same_or_not i u) [
+      | inl same ↦
+          let x_eq : x ≡ a = cc only (same, at_i, at_u) in
+          let y_eq : y ≡ b = cc only (same, at_i1, at_next) in
+          rw (x_eq, y_eq) le_ab
+      | inr other ↦ before i x y (omega only (below, other)) at_i at_i1
+    ]
+
+pub targets_step : (n : ℕ) (targets : List ℕ) (e v : ℕ)
+    → TargetsInBoundsBefore n targets e
+    → HasAt targets e v
+    → v < n
+    → TargetsInBoundsBefore n targets (e + 1)
+targets_step n targets e v before at_e lt_n i w below at_i =
+    elim (same_or_not i e) [
+      | inl same ↦
+          let w_eq : w ≡ v = cc only (same, at_i, at_e) in
+          rw w_eq lt_n
+      | inr other ↦ before i w (omega only (below, other)) at_i
+    ]
+
+offset_le_edges_down : (n : ℕ) (offsets targets : List ℕ) (k i val : ℕ)
+    → IsValidCsr n offsets targets
+    → i + k ≡ n
+    → HasAt offsets i val
+    → val ≤ length targets
+offset_le_edges_down n offsets targets zero i val valid at_end at_i =
+    let (_, _, at_n, _, _) = valid in
+    let same_idx : i ≡ n = omega only at_end in
+    let same_val : val ≡ length targets = cc only (same_idx, at_i, at_n) in
+    rw same_val omega
+offset_le_edges_down n offsets targets (suc k) i val valid eq at_i =
+    let (len_ok, _, _, mono, _) = valid in
+    let i_lt_n : i < n = omega only eq in
+    let next_in : i + 1 < length offsets = omega only (i_lt_n, len_ok) in
+    let (next_val, at_next) = has_some offsets (i + 1) next_in in
+    let le_next : val ≤ next_val = mono i val next_val i_lt_n at_i at_next in
+    let next_le : next_val ≤ length targets =
+      offset_le_edges_down n offsets targets k (i + 1) next_val valid (omega only eq) at_next in
+    omega only (le_next, next_le)
+
+pub offset_le_edges : (n : ℕ) (offsets targets : List ℕ) (i val : ℕ)
+    → IsValidCsr n offsets targets
+    → i ≤ n
+    → HasAt offsets i val
+    → val ≤ length targets
+offset_le_edges n offsets targets i val valid le_n at_i =
+    offset_le_edges_down n offsets targets (n - i) i val valid (omega only le_n) at_i
+
+-- Connects validated CSR rows back to Slice 1's existential `HasDegree`.
+pub valid_csr_has_degree : (n : ℕ) (offsets targets : List ℕ) (u deg : ℕ)
+    → IsValidCsr n offsets targets
+    → u < n
+    → IsRowDegree offsets (length targets) u deg
+    → HasDegree offsets (length targets) u deg
+valid_csr_has_degree n offsets targets u deg valid u_lt_n is_deg =
+    let (len_ok, _, _, _, _) = valid in
+    let (start, at_start) = has_some offsets u (omega only (u_lt_n, len_ok)) in
+    let (end, at_end) = has_some offsets (u + 1) (omega only (u_lt_n, len_ok)) in
+    let (sum_eq, end_le) = is_deg start end at_start at_end in
+    (start, (at_start, rw sum_eq at_end, omega only, rw sum_eq end_le))
+
+pub edge_of_edge_at : (n : ℕ) (offsets targets : List ℕ) (u e v : ℕ)
+    → IsValidCsr n offsets targets
+    → u < n
+    → HasEdgeAt offsets targets u e v
+    → HasEdge offsets targets u v
+edge_of_edge_at n offsets targets u e v valid u_lt_n edge_at =
+    let (len_ok, _, _, _, _) = valid in
+    let (start, at_start) = has_some offsets u (omega only (u_lt_n, len_ok)) in
+    let (end, at_end) = has_some offsets (u + 1) (omega only (u_lt_n, len_ok)) in
+    let (ge_start, lt_end, at_v) = edge_at start end at_start at_end in
+    (start, end, e, at_start, at_end, ge_start, lt_end, at_v)
+
+pub edge_at_of_edge : (offsets targets : List ℕ) (u v : ℕ)
+    → HasEdge offsets targets u v
+    → (e : ℕ) × HasEdgeAt offsets targets u e v
+edge_at_of_edge offsets targets u v edge =
+    let (start, end, e, at_start, at_end, ge_start, lt_end, at_v) = edge in
+    (e, λ start' end' at_start' at_end'.
+        let s_eq : start' ≡ start = cc only (at_start', at_start) in
+        let e_eq : end' ≡ end = cc only (at_end', at_end) in
+        (rw s_eq ge_start, rw e_eq lt_end, at_v))
+
+-- ---- BFS invariant transition lemmas
+
+grounded_entry_extend :
+    (n : ℕ) (offsets targets : List ℕ) (source v new_d w : ℕ)
+    (dist : List (Option ℕ)) (dw pv pe : Option ℕ)
+    → HasAt dist v none
+    → GroundedEntry n offsets targets dist source w dw pv pe
+    → GroundedEntry n offsets targets (set dist v (some new_d)) source w dw pv pe
+grounded_entry_extend _ _ _ _ _ _ _ none none none _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ none none (some _) _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ none (some _) _ _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ (some zero) none none _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ (some zero) none (some _) _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ (some zero) (some _) _ _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ (some (suc _)) none _ _ holds = holds
+grounded_entry_extend _ _ _ _ _ _ _ (some (suc _)) (some _) none _ holds = holds
+grounded_entry_extend n offsets targets _ v new_d _ dist (some (suc q)) (some p) (some e)
+    at_v_none holds =
+    let (p_lt_n, edge_p, at_p) = holds in
+    let p_ne_v : p ≢ v = λ same. grind only (same, at_p, at_v_none) in
+    (p_lt_n, edge_p, at_set_other dist v p (some new_d) p_ne_v ∙ at_p)
+
+pub grounded_set_next :
+    (n : ℕ) (offsets targets : List ℕ) (source level u e v : ℕ)
+    (dist pred pred_edge : List (Option ℕ))
+    → length dist ≡ n → length pred ≡ n → length pred_edge ≡ n
+    → u < n → v < n
+    → HasEdgeAt offsets targets u e v
+    → HasAt dist u (some level)
+    → HasAt dist v none
+    → GroundedBy n offsets targets source dist pred pred_edge
+    → GroundedBy n offsets targets source
+        (set dist v (some (level + 1))) (set pred v (some u)) (set pred_edge v (some e))
+grounded_set_next n offsets targets source level u e v dist pred pred_edge
+    len_d len_p len_pe u_lt_n v_lt_n edge_uv at_u at_v_none old_g w dw pw pew at_dw at_pw at_pew =
+    let dist' = set dist v (some (level + 1)) in
+    elim (same_or_not w v) [
+      | inl same ↦
+          let d_in : v < length dist = omega only (v_lt_n, len_d) in
+          let p_in : v < length pred = omega only (v_lt_n, len_p) in
+          let pe_in : v < length pred_edge = omega only (v_lt_n, len_pe) in
+          let dw_eq : dw ≡ some (level + 1) =
+            cc only (same, at_dw, at_set_same dist v (some (level + 1)) d_in) in
+          let pw_eq : pw ≡ some u = cc only (same, at_pw, at_set_same pred v (some u) p_in) in
+          let pew_eq : pew ≡ some e =
+            cc only (same, at_pew, at_set_same pred_edge v (some e) pe_in) in
+          let next : level + 1 ≡ suc level = omega only in
+          let u_ne_v : u ≢ v = λ eq. grind only (eq, at_u, at_v_none) in
+          let at_u' : HasAt dist' u (some level) =
+            at_set_other dist v u (some (level + 1)) u_ne_v ∙ at_u in
+          rw (same, dw_eq, pw_eq, pew_eq, next) (u_lt_n, edge_uv, at_u')
+      | inr other ↦
+          let at_dw0 : HasAt dist w dw =
+            sym (at_set_other dist v w (some (level + 1)) other) ∙ at_dw in
+          let at_pw0 : HasAt pred w pw =
+            sym (at_set_other pred v w (some u) other) ∙ at_pw in
+          let at_pew0 : HasAt pred_edge w pew =
+            sym (at_set_other pred_edge v w (some e) other) ∙ at_pew in
+          grounded_entry_extend n offsets targets source v (level + 1) w dist dw pw pew
+            at_v_none (old_g w dw pw pew at_dw0 at_pw0 at_pew0)
+    ]
+
+dist_le_set_none : (dist : List (Option ℕ)) (v new_d y bound : ℕ) (dy : Option ℕ)
+    → HasAt dist v none
+    → HasAt (set dist v (some new_d)) y dy
+    → ((dy0 : Option ℕ) → HasAt dist y dy0 → DistLe dy0 bound)
+    → DistLe dy bound
+dist_le_set_none dist v new_d y bound dy at_v_none at_dy old_le =
+    elim (same_or_not y v) [
+      | inl same ↦ absurd (old_le none (rw same at_v_none))
+      | inr other ↦ old_le dy (sym (at_set_other dist v y (some new_d) other) ∙ at_dy)
+    ]
+
+pub bfs_row_step_none :
+    (n : ℕ) (offsets targets : List ℕ) (source level u start end e v : ℕ) (changed : Bool)
+    (dist0 dist pred0 pred pred_edge0 pred_edge : List (Option ℕ))
+    → u < n → v < n
+    → HasAt offsets u start → HasAt offsets (u + 1) end
+    → start ≤ e → e < end
+    → HasAt targets e v
+    → HasAt dist v none
+    → BfsRowLoop n offsets targets source level u start e changed dist0 dist pred0 pred pred_edge0 pred_edge
+    → BfsRowLoop n offsets targets source level u start (e + 1) true dist0
+        (set dist v (some (level + 1))) pred0 (set pred v (some u)) pred_edge0
+        (set pred_edge v (some e))
+bfs_row_step_none n offsets targets source level u start end e v _ dist0 dist pred0 pred
+    pred_edge0 pred_edge u_lt_n v_lt_n at_start at_end ge_start lt_end at_target at_v_none loop =
+    let (len_d, len_p, len_pe, at_src, at_u, ge_lvl, ge_d0, lbound, rel_below, rel_at, rel_edges,
+        grounded, _, _) = loop in
+    let dist' = set dist v (some (level + 1)) in
+    let pred' = set pred v (some u) in
+    let pred_edge' = set pred_edge v (some e) in
+    let v_in_d : v < length dist = omega only (v_lt_n, len_d) in
+    let src_ne_v : source ≢ v = λ eq. grind only (eq, at_src, at_v_none) in
+    let u_ne_v : u ≢ v = λ eq. grind only (eq, at_u, at_v_none) in
+    let cs_next = count_some_set_none dist v (level + 1) at_v_none in
+    let edge_uv : HasEdgeAt offsets targets u e v =
+      λ s' e' at_s' at_e'.
+        let s_eq : s' ≡ start = cc only (at_s', at_start) in
+        let e_eq : e' ≡ end = cc only (at_e', at_end) in
+        (rw s_eq ge_start, rw e_eq lt_end, at_target) in
+    (length-set dist v (some (level + 1)) ∙ len_d,
+      length-set pred v (some u) ∙ len_p,
+      length-set pred_edge v (some e) ∙ len_pe,
+      at_set_other dist v source (some (level + 1)) src_ne_v ∙ at_src,
+      at_set_other dist v u (some (level + 1)) u_ne_v ∙ at_u,
+      omega only (ge_lvl, cs_next),
+      omega only (ge_d0, cs_next),
+      λ w d at_w. elim (same_or_not w v) [
+        | inl same ↦
+            let d_eq : d ≡ level + 1 =
+              grind only (same, at_w, at_set_same dist v (some (level + 1)) v_in_d) in
+            rw d_eq omega
+        | inr other ↦
+            lbound w d (sym (at_set_other dist v w (some (level + 1)) other) ∙ at_w)
+      ],
+      λ x ex y d dy x_lt d_lt edge_xy at_x at_dy.
+        let x_ne_v : x ≢ v = λ same.
+          let d_eq : d ≡ level + 1 =
+            grind only (same, at_x, at_set_same dist v (some (level + 1)) v_in_d) in
+          omega only (d_lt, d_eq) in
+        let at_x0 : HasAt dist x (some d) =
+          sym (at_set_other dist v x (some (level + 1)) x_ne_v) ∙ at_x in
+        dist_le_set_none dist v (level + 1) y (d + 1) dy at_v_none at_dy
+          (λ dy0 at_dy0. rel_below x ex y d dy0 x_lt d_lt edge_xy at_x0 at_dy0),
+      λ x ex y dy x_lt_u x_lt_n edge_xy at_x at_dy.
+        let x_ne_v : x ≢ v = λ same.
+          let lvl_eq : level ≡ level + 1 =
+            grind only (same, at_x, at_set_same dist v (some (level + 1)) v_in_d) in
+          omega only lvl_eq in
+        let at_x0 : HasAt dist x (some level) =
+          sym (at_set_other dist v x (some (level + 1)) x_ne_v) ∙ at_x in
+        dist_le_set_none dist v (level + 1) y (level + 1) dy at_v_none at_dy
+          (λ dy0 at_dy0. rel_at x ex y dy0 x_lt_u x_lt_n edge_xy at_x0 at_dy0),
+      λ ei y dy ge_s lt_next at_ei at_dy. elim (same_or_not ei e) [
+        | inl same_e ↦
+            let y_eq : y ≡ v = cc only (same_e, at_ei, at_target) in
+            let dy_eq : dy ≡ some (level + 1) =
+              grind only (y_eq, at_dy, at_set_same dist v (some (level + 1)) v_in_d) in
+            rw dy_eq omega
+        | inr other_e ↦
+            dist_le_set_none dist v (level + 1) y (level + 1) dy at_v_none at_dy
+              (λ dy0 at_dy0. rel_edges ei y dy0 ge_s (omega only (lt_next, other_e)) at_ei at_dy0)
+      ],
+      grounded_set_next n offsets targets source level u e v dist pred pred_edge
+        len_d len_p len_pe u_lt_n v_lt_n edge_uv at_u at_v_none grounded,
+      λ _. omega only (ge_d0, cs_next),
+      λ impossible. absurd (grind only impossible))
+
+pub bfs_row_step_some :
+    (n : ℕ) (offsets targets : List ℕ) (source level u start e v d : ℕ) (changed : Bool)
+    (dist0 dist pred0 pred pred_edge0 pred_edge : List (Option ℕ))
+    → HasAt targets e v
+    → HasAt dist v (some d)
+    → BfsRowLoop n offsets targets source level u start e changed dist0 dist pred0 pred pred_edge0 pred_edge
+    → BfsRowLoop n offsets targets source level u start (e + 1) changed dist0 dist pred0 pred pred_edge0 pred_edge
+bfs_row_step_some n offsets targets source level u start e v d changed dist0 dist pred0 pred
+    pred_edge0 pred_edge at_target at_v_some loop =
+    let (len_d, len_p, len_pe, at_src, at_u, ge_lvl, ge_d0, lbound, rel_below, rel_at, rel_edges,
+        grounded, if_true, if_false) = loop in
+    (len_d, len_p, len_pe, at_src, at_u, ge_lvl, ge_d0, lbound, rel_below, rel_at,
+      λ ei y dy ge_s lt_next at_ei at_dy. elim (same_or_not ei e) [
+        | inl same_e ↦
+            let y_eq : y ≡ v = cc only (same_e, at_ei, at_target) in
+            let dy_eq : dy ≡ some d = cc only (y_eq, at_dy, at_v_some) in
+            rw dy_eq (lbound v d at_v_some)
+        | inr other_e ↦
+            rel_edges ei y dy ge_s (omega only (lt_next, other_e)) at_ei at_dy
+      ],
+      grounded, if_true, if_false)
+
+pub bfs_row_finish :
+    (n : ℕ) (offsets targets : List ℕ) (source level u start end : ℕ) (changed : Bool)
+    (dist0 dist pred0 pred pred_edge0 pred_edge : List (Option ℕ))
+    → HasAt offsets u start → HasAt offsets (u + 1) end
+    → BfsRowLoop n offsets targets source level u start end changed dist0 dist pred0 pred pred_edge0 pred_edge
+    → BfsRowPost n offsets targets source level u changed dist0 dist pred0 pred pred_edge0 pred_edge
+bfs_row_finish n offsets targets source level u start end changed dist0 dist pred0 pred
+    pred_edge0 pred_edge at_start at_end loop =
+    let (len_d, len_p, len_pe, at_src, _, ge_lvl, ge_d0, lbound, rel_below, rel_at, rel_edges,
+        grounded, if_true, if_false) = loop in
+    (len_d, len_p, len_pe, at_src, ge_lvl, ge_d0, lbound, rel_below,
+      λ x ex y dy x_lt_next x_lt_n edge_xy at_x at_dy. elim (same_or_not x u) [
+        | inl same ↦
+            let edge_u = rw same at edge_xy in
+            let (ge_s, lt_e, at_y) = edge_u start end at_start at_end in
+            rel_edges ex y dy ge_s lt_e at_y at_dy
+        | inr other ↦
+            rel_at x ex y dy (omega only (x_lt_next, other)) x_lt_n edge_xy at_x at_dy
+      ],
+      grounded, if_true, if_false)
+
+pub relaxed_at_skip :
+    (n : ℕ) (offsets targets : List ℕ) (dist : List (Option ℕ)) (level u : ℕ)
+    → RelaxedAtBefore n offsets targets dist level u
+    → (HasAt dist u (some level) → ⊥)
+    → RelaxedAtBefore n offsets targets dist level (u + 1)
+relaxed_at_skip n offsets targets dist level u before not_at_level x ex y dy x_lt_next x_lt_n
+    edge_xy at_x at_dy =
+    elim (same_or_not x u) [
+      | inl same ↦ absurd (not_at_level (rw same at at_x))
+      | inr other ↦ before x ex y dy (omega only (x_lt_next, other)) x_lt_n edge_xy at_x at_dy
+    ]
+
+pub relaxed_below_step :
+    (n : ℕ) (offsets targets : List ℕ) (dist : List (Option ℕ)) (level : ℕ)
+    → RelaxedBelow n offsets targets dist level
+    → RelaxedAtBefore n offsets targets dist level n
+    → RelaxedBelow n offsets targets dist (level + 1)
+relaxed_below_step n offsets targets dist level below at_lvl u e v d dv u_lt_n d_lt edge_uv
+    at_u at_dv =
+    elim (same_or_not d level) [
+      | inl same ↦ rw same (at_lvl u e v dv u_lt_n u_lt_n edge_uv (rw same at at_u) at_dv)
+      | inr other ↦ below u e v d dv u_lt_n (omega only (d_lt, other)) edge_uv at_u at_dv
+    ]
+
+pub bfs_init_outer : (n : ℕ) (offsets targets : List ℕ) (source : ℕ)
+    → source < n
+    → BfsOuterState n offsets targets source 0
+        (set (replicate n none) source (some 0)) (replicate n none) (replicate n none)
+bfs_init_outer n offsets targets source src_lt =
+    let blank = replicate n none in
+    let dist0 = set blank source (some 0) in
+    let len_blank : length blank ≡ n = length-replicate n none in
+    let src_in : source < length blank = omega only (src_lt, len_blank) in
+    let at_src_none : HasAt blank source none = at_replicate n source none src_lt in
+    let at_src_zero : HasAt dist0 source (some 0) = at_set_same blank source (some 0) src_in in
+    let cs_eq = count_some_set_none blank source 0 at_src_none in
+    let c0_eq = count_some_replicate_none n in
+    (length-set blank source (some 0) ∙ len_blank,
+      len_blank,
+      len_blank,
+      at_src_zero,
+      omega only (cs_eq, c0_eq),
+      λ v d at_vd. elim (same_or_not v source) [
+        | inl same ↦
+            let d_eq : d ≡ 0 = grind only (same, at_vd, at_src_zero) in
+            rw d_eq omega
+        | inr other ↦
+            let at_rep : HasAt blank v (some d) =
+              sym (at_set_other blank source v (some 0) other) ∙ at_vd in
+            let v_lt : v < n = omega only (at_bound blank v at_rep, len_blank) in
+            absurd (grind only (at_rep, at_replicate n v none v_lt))
+      ],
+      λ _ _ _ d _ _ d_lt_0 _ _ _. absurd (omega only d_lt_0),
+      λ v dv pv pe at_dv at_pv at_pev.
+        let v_lt : v < n = omega only (at_bound blank v at_pv, len_blank) in
+        let at_rep_none : HasAt blank v none = at_replicate n v none v_lt in
+        let pv_eq : pv ≡ none = cc only (at_pv, at_rep_none) in
+        let pev_eq : pe ≡ none = cc only (at_pev, at_rep_none) in
+        elim (same_or_not v source) [
+          | inl same ↦
+              let dv_eq : dv ≡ some 0 = cc only (same, at_dv, at_src_zero) in
+              rw (dv_eq, pv_eq, pev_eq) same
+          | inr other ↦
+              let at_dv_rep : HasAt blank v dv =
+                sym (at_set_other blank source v (some 0) other) ∙ at_dv in
+              let dv_eq : dv ≡ none = cc only (at_dv_rep, at_rep_none) in
+              rw (dv_eq, pv_eq, pev_eq) tt
+        ])
+
+pub bfs_next_level :
+    (n : ℕ) (offsets targets : List ℕ) (source level : ℕ)
+    (dist0 dist pred0 pred pred_edge0 pred_edge : List (Option ℕ))
+    → BfsOuterState n offsets targets source level dist0 pred0 pred_edge0
+    → BfsAfterLevel n offsets targets source level true dist0 dist pred0 pred pred_edge0 pred_edge
+    → (level + 1 < n)
+      × BfsOuterState n offsets targets source (level + 1) dist pred pred_edge
+bfs_next_level n offsets targets source level dist0 dist pred0 pred pred_edge0 pred_edge
+    outer after =
+    let (_, _, _, _, ge_lvl0, _, _, _) = outer in
+    let (len_d, len_p, len_pe, at_src, _, lbound, rel_below, grounded, if_true, _) = after in
+    let grew : count_some dist0 < count_some dist = if_true refl in
+    let le_len : count_some dist ≤ length dist = count_some_le_length dist in
+    (omega only (ge_lvl0, grew, le_len, len_d),
+      (len_d, len_p, len_pe, at_src, omega only (ge_lvl0, grew), lbound, rel_below, grounded))
+
+pub bfs_finish :
+    (n : ℕ) (offsets targets : List ℕ) (source level : ℕ)
+    (dist0 dist pred0 pred pred_edge0 pred_edge : List (Option ℕ))
+    → level < n
+    → BfsOuterState n offsets targets source level dist0 pred0 pred_edge0
+    → BfsAfterLevel n offsets targets source level false dist0 dist pred0 pred pred_edge0 pred_edge
+    → IsBfsResult n offsets targets source dist pred pred_edge
+bfs_finish n offsets targets source level dist0 dist pred0 pred pred_edge0 pred_edge
+    lvl_lt outer after =
+    let (_, _, _, _, _, lbound0, _, _) = outer in
+    let (len_d, len_p, len_pe, at_src, _, _, rel_below, grounded, _, if_false) = after in
+    let (same_d, _, _) = if_false refl in
+    let lbound : LevelBound dist level = rw same_d lbound0 in
+    (len_d, len_p, len_pe, at_src,
+      λ v d at_vd. omega only (lbound v d at_vd, lvl_lt),
+      λ u e v d dv u_lt edge_uv at_u at_dv.
+        rel_below u e v d dv u_lt (omega only (lbound u d at_u)) edge_uv at_u at_dv,
+      grounded)
+
+-- ---- B4: Shortest-path optimality and unreachability theorems (standalone AnTT proofs)
+
+dist_le_some : (o : Option ℕ) (k : ℕ) → DistLe o k → (d : ℕ) × (o ≡ some d) × d ≤ k
+dist_le_some none _ nope = absurd nope
+dist_le_some (some d) _ le_k = (d, refl, le_k)
+
+-- Existential triangle inequality (docs/native-milestone.md Slice 2 postcondition 2).
+pub relaxed_exists : (n : ℕ) (offsets targets : List ℕ) (source : ℕ)
+    (dist pred pred_edge : List (Option ℕ))
+    → IsValidCsr n offsets targets
+    → IsBfsResult n offsets targets source dist pred pred_edge
+    → (u v d : ℕ)
+    → HasEdge offsets targets u v
+    → HasAt dist u (some d)
+    → (dv : ℕ) × HasAt dist v (some dv) × dv ≤ d + 1
+relaxed_exists n offsets targets source dist pred pred_edge valid res u v d edge at_u =
+    let (len_o, _, _, _, targets_ok) = valid in
+    let (len_d, _, _, _, _, relaxed, _) = res in
+    let (start, end, e, at_start, at_end, ge_start, lt_end, at_v_target) = edge in
+    let u_lt_n : u < n = omega only (at_bound offsets (u + 1) at_end, len_o) in
+    let v_lt_n : v < n = targets_ok e v (at_bound targets e at_v_target) at_v_target in
+    let (opt_dv, at_dv) = has_some dist v (omega only (v_lt_n, len_d)) in
+    let edge_at : HasEdgeAt offsets targets u e v =
+      λ s' e' at_s' at_e'.
+        let s_eq : s' ≡ start = cc only (at_s', at_start) in
+        let e_eq : e' ≡ end = cc only (at_e', at_end) in
+        (rw s_eq ge_start, rw e_eq lt_end, at_v_target) in
+    let (dv, is_some, le_d1) =
+      dist_le_some opt_dv (d + 1) (relaxed u e v d opt_dv u_lt_n edge_at at_u at_dv) in
+    (dv, rw is_some at at_dv, le_d1)
+
+grounded_entry_exists :
+    (n : ℕ) (offsets targets : List ℕ) (dist : List (Option ℕ)) (source v d : ℕ)
+    (pv pe : Option ℕ)
+    → IsValidCsr n offsets targets
+    → GroundedEntry n offsets targets dist source v (some d) pv pe
+    → ((v ≡ source) × (d ≡ 0))
+      ⊎ ((p q : ℕ) × HasEdge offsets targets p v × HasAt dist p (some q) × (d ≡ q + 1))
+grounded_entry_exists _ _ _ _ _ _ zero none none _ is_src = inl (is_src, refl)
+grounded_entry_exists _ _ _ _ _ _ zero none (some _) _ nope = absurd nope
+grounded_entry_exists _ _ _ _ _ _ zero (some _) _ _ nope = absurd nope
+grounded_entry_exists _ _ _ _ _ _ (suc _) none _ _ nope = absurd nope
+grounded_entry_exists _ _ _ _ _ _ (suc _) (some _) none _ nope = absurd nope
+grounded_entry_exists n offsets targets dist _ v (suc q) (some p) (some e) valid holds =
+    let (p_lt_n, edge_at, at_p) = holds in
+    inr (p, q, edge_of_edge_at n offsets targets p e v valid p_lt_n edge_at, at_p, omega only)
+
+-- Existential grounded predecessor property (docs/native-milestone.md Slice 2 postcondition 3).
+pub grounded_exists : (n : ℕ) (offsets targets : List ℕ) (source : ℕ)
+    (dist pred pred_edge : List (Option ℕ))
+    → IsValidCsr n offsets targets
+    → IsBfsResult n offsets targets source dist pred pred_edge
+    → (v d : ℕ)
+    → HasAt dist v (some d)
+    → ((v ≡ source) × (d ≡ 0))
+      ⊎ ((p q : ℕ) × HasEdge offsets targets p v × HasAt dist p (some q) × (d ≡ q + 1))
+grounded_exists n offsets targets source dist pred pred_edge valid res v d at_v =
+    let (len_d, len_p, len_pe, _, _, _, grounded) = res in
+    let v_lt_n : v < n = omega only (at_bound dist v at_v, len_d) in
+    let (pv, at_pv) = has_some pred v (omega only (v_lt_n, len_p)) in
+    let (pe, at_pe) = has_some pred_edge v (omega only (v_lt_n, len_pe)) in
+    grounded_entry_exists n offsets targets dist source v d pv pe valid
+      (grounded v (some d) pv pe at_v at_pv at_pe)
+
+-- B4 (upper bound): every directed walk of `k` edges from `source` to `v` gives a finite
+-- distance `d ≤ k`.
+pub dist_le_path : (n : ℕ) (offsets targets : List ℕ) (source : ℕ)
+    (dist pred pred_edge : List (Option ℕ))
+    → IsValidCsr n offsets targets
+    → IsBfsResult n offsets targets source dist pred pred_edge
+    → (v k : ℕ)
+    → Path offsets targets source v k
+    → (d : ℕ) × HasAt dist v (some d) × d ≤ k
+dist_le_path _ _ _ _ _ _ _ _ res _ _ here =
+    let (_, _, _, at_src, _, _, _) = res in
+    (0, at_src, omega only)
+dist_le_path n offsets targets source dist pred pred_edge valid res _ _ (step u v k prev edge) =
+    let (du, at_u, du_le_k) =
+      dist_le_path n offsets targets source dist pred pred_edge valid res u k prev in
+    let (dv, at_v, dv_le) =
+      relaxed_exists n offsets targets source dist pred pred_edge valid res u v du edge at_u in
+    (dv, at_v, omega only (du_le_k, dv_le))
+
+-- B4 (lower bound): every finite distance `dist[v] = some d` is realized by a directed walk of
+-- length `d` from `source` to `v`.
+pub path_of_dist : (n : ℕ) (offsets targets : List ℕ) (source : ℕ)
+    (dist pred pred_edge : List (Option ℕ))
+    → IsValidCsr n offsets targets
+    → IsBfsResult n offsets targets source dist pred pred_edge
+    → (d v : ℕ)
+    → HasAt dist v (some d)
+    → Path offsets targets source v d
+path_of_dist n offsets targets source dist pred pred_edge valid res zero v at_v =
+    elim (grounded_exists n offsets targets source dist pred pred_edge valid res v 0 at_v) [
+      | inl is_src ↦ rw is_src.0 here
+      | inr prev ↦ let (_, _, _, _, eq) = prev in absurd (omega only eq)
+    ]
+path_of_dist n offsets targets source dist pred pred_edge valid res (suc d) v at_v =
+    elim (grounded_exists n offsets targets source dist pred pred_edge valid res v (suc d) at_v) [
+      | inl is_src ↦ absurd (omega only is_src.1)
+      | inr prev ↦
+          let (p, q, edge, at_p, eq) = prev in
+          let q_eq_d : q ≡ d = omega only eq in
+          let walk_p =
+            path_of_dist n offsets targets source dist pred pred_edge valid res d p
+              (rw q_eq_d at at_p) in
+          step p v d walk_p edge
+    ]
+
+-- B4 (unreachability): `dist[v] = none` rules out any directed walk from `source` to `v`.
+pub unreachable_no_path : (n : ℕ) (offsets targets : List ℕ) (source : ℕ)
+    (dist pred pred_edge : List (Option ℕ))
+    → IsValidCsr n offsets targets
+    → IsBfsResult n offsets targets source dist pred pred_edge
+    → (v k : ℕ)
+    → HasAt dist v none
+    → Path offsets targets source v k
+    → ⊥
+unreachable_no_path n offsets targets source dist pred pred_edge valid res v k at_none walk =
+    let (_, at_some, _) =
+      dist_le_path n offsets targets source dist pred pred_edge valid res v k walk in
+    grind only (at_none, at_some)
+
+-- ---- Default tactics and handwritten function proofs
 
 -- An element that was found is in bounds, which rules out a row where `row_degree` stops early.
-pub ruleset default_tactic = (auto, at_bound)
+pub ruleset default_tactic = (auto, at_bound, offset_le_edges)
+
+pub ruleset build_csr-default_tactic = (auto, at_bound, monotone_step, targets_step)
+
+pub ruleset csr_row_degree-default_tactic = (auto, at_bound, offset_le_edges)
+
+pub ruleset csr_row_targets-default_tactic = (auto, at_bound, offset_le_edges)
+
+pub ruleset bfs_relax_row-default_tactic = (auto, at_bound, at_set_eq, at_set_ne, offset_le_edges,
+    count_some_le_length, count_some_set_none, level_plus_one_lt_n, grounded_set_next,
+    bfs_row_step_none, bfs_row_step_some, bfs_row_finish)
+
+pub ruleset bfs_expand_level-default_tactic = (auto, at_bound, relaxed_at_skip, relaxed_below_step)
+
+pub ruleset bfs_into-default_tactic = (auto, at_bound, at_replicate, length-replicate,
+    count_some_le_length, count_some_replicate_none, count_some_set_none,
+    bfs_init_outer, bfs_next_level, bfs_finish)
+
+pub ruleset bfs_bounded-default_tactic = (auto, at_bound, before_pushed, take_left, length-replicate)
 
 -- The row starts at the first offset that was read. The inner tuple is its `IsRow`.
 -- The default tactic is for every other goal.

@@ -1,7 +1,37 @@
-//! Rows of a compressed sparse row (CSR) graph.
+//! Compressed sparse row (CSR) graphs and unweighted breadth-first search (BFS).
+
+use core::slice::fill_copies;
 
 #[cfg(test)]
 mod tests;
+
+/// Explicit vertex bound for stack-allocated bounded BFS (`bfs_bounded`).
+///
+/// Unbounded caller-buffered BFS (`bfs_into`) accepts any validated `Csr` whose output buffers
+/// match `graph.vertex_count`.
+pub const MAX_BFS_VERTICES: usize = 64;
+
+/// A validated unweighted compressed sparse row (CSR) directed graph.
+///
+/// The `valid` ghost invariant enforces all four unweighted CSR properties from
+/// `docs/contracts.md`: `offsets.len() == vertex_count + 1`, `offsets[0] == 0`,
+/// `offsets[vertex_count] == targets.len()`, non-decreasing `offsets`, and `targets[e] < vertex_count`.
+#[derive(Copy)]
+pub struct Csr<'a> {
+    pub vertex_count: usize,
+    pub offsets: &'a [usize],
+    pub targets: &'a [usize],
+    ghost valid: { specs.IsValidCsr vertex_count offsets.now targets.now },
+}
+
+/// Output of `bfs_bounded`: shortest hop distances and parent-edge witnesses in `0..vertex_count`.
+#[derive(Copy)]
+pub struct BoundedBfs {
+    pub vertex_count: usize,
+    pub dist: [Option<usize>; MAX_BFS_VERTICES],
+    pub pred: [Option<usize>; MAX_BFS_VERTICES],
+    pub pred_edge: [Option<usize>; MAX_BFS_VERTICES],
+}
 
 /// The number of edges in `start..end`.
 #[total]
@@ -41,4 +71,256 @@ pub fn row_degree(offsets: &[usize], edges: usize, u: usize) -> Option<usize>
         return None;
     }
     Some(degree(start, end))
+}
+
+/// Validates `vertex_count`, `offsets`, and `targets` and returns a `Csr`, or `None` if any base
+/// unweighted CSR invariant fails.
+#[total]
+pub fn build_csr<'a>(
+    vertex_count: usize,
+    offsets: &'a [usize],
+    targets: &'a [usize],
+) -> Option<Csr<'a>>
+    ensures {
+        elim result [
+          | Some g ↦
+              (g.vertex_count ≡ vertex_count)
+              × (g.offsets.now ≡ offsets.now)
+              × (g.targets.now ≡ targets.now)
+              × specs.IsValidCsr vertex_count offsets.now targets.now
+          | None ↦ specs.IsValidCsr vertex_count offsets.now targets.now → ⊥
+        ]
+    }
+{
+    let offsets_len = offsets.len();
+    if offsets_len == 0 {
+        return None;
+    }
+    if offsets_len - 1 != vertex_count {
+        return None;
+    }
+    let edges = targets.len();
+    if offsets[0] != 0 {
+        return None;
+    }
+    if offsets[vertex_count] != edges {
+        return None;
+    }
+    let mut u: usize = 0;
+    'offsets: while u < vertex_count {
+        if offsets[u] > offsets[u + 1] {
+            return None;
+        }
+        u += 1;
+    }
+    let mut e: usize = 0;
+    'targets: while e < edges {
+        if targets[e] >= vertex_count {
+            return None;
+        }
+        e += 1;
+    }
+    Some(Csr {
+        vertex_count,
+        offsets,
+        targets,
+    })
+}
+
+/// The out-degree of vertex `u` in a validated CSR graph.
+#[total]
+pub fn csr_row_degree<'a>(graph: Csr<'a>, u: usize) -> usize
+    requires { u < graph.vertex_count }
+    ensures { specs.IsRowDegree graph.offsets.now (length graph.targets.now) u result }
+{
+    let start = graph.offsets[u];
+    let end = graph.offsets[u + 1];
+    degree(start, end)
+}
+
+/// The outgoing neighbor slice of vertex `u` in a validated CSR graph.
+#[total]
+pub fn csr_row_targets<'a>(graph: Csr<'a>, u: usize) -> &'a [usize]
+    requires { u < graph.vertex_count }
+    ensures {
+        (start end : ℕ)
+        → specs.HasAt graph.offsets.now u start
+        → specs.HasAt graph.offsets.now (u + 1) end
+        → (result.now ≡ specs.between graph.targets.now start end)
+          × (length result.now + start ≡ end)
+    }
+{
+    let start = graph.offsets[u];
+    let end = graph.offsets[u + 1];
+    graph.targets.split_at(end).0.split_at(start).1
+}
+
+/// Relaxes every outgoing edge of vertex `u` at BFS level `level`.
+///
+/// Returns `true` if any previously unvisited neighbor was discovered at distance `level + 1`.
+#[total]
+pub fn bfs_relax_row<'a>(
+    graph: Csr<'a>,
+    source: usize,
+    level: usize,
+    u: usize,
+    dist: &mut [Option<usize>],
+    pred: &mut [Option<usize>],
+    pred_edge: &mut [Option<usize>],
+) -> bool
+    requires {
+        source < graph.vertex_count
+        × u < graph.vertex_count
+        × level < graph.vertex_count
+        × specs.HasAt dist.old u (Some level)
+        × specs.BfsRowPre graph.vertex_count graph.offsets.now graph.targets.now source level u
+            dist.old pred.old pred_edge.old
+    }
+    ensures {
+        specs.BfsRowPost graph.vertex_count graph.offsets.now graph.targets.now source level u
+            result dist.old dist.new pred.old pred.new pred_edge.old pred_edge.new
+    }
+{
+    let start = graph.offsets[u];
+    let end = graph.offsets[u + 1];
+    let mut e: usize = start;
+    let mut changed: bool = false;
+    'edges: while e < end {
+        let v = graph.targets[e];
+        match dist[v] {
+            None => {
+                dist[v] = Some(level + 1);
+                pred[v] = Some(u);
+                pred_edge[v] = Some(e);
+                changed = true;
+            }
+            Some(_) => {}
+        }
+        e += 1;
+    }
+    changed
+}
+
+/// Expands every vertex currently at BFS distance `level`, discovering all unvisited neighbors
+/// at distance `level + 1`.
+///
+/// Returns `true` if at least one new vertex was discovered.
+#[total]
+pub fn bfs_expand_level<'a>(
+    graph: Csr<'a>,
+    source: usize,
+    level: usize,
+    dist: &mut [Option<usize>],
+    pred: &mut [Option<usize>],
+    pred_edge: &mut [Option<usize>],
+) -> bool
+    requires {
+        source < graph.vertex_count
+        × level < graph.vertex_count
+        × specs.BfsOuterState graph.vertex_count graph.offsets.now graph.targets.now source level
+            dist.old pred.old pred_edge.old
+    }
+    ensures {
+        specs.BfsAfterLevel graph.vertex_count graph.offsets.now graph.targets.now source level
+            result dist.old dist.new pred.old pred.new pred_edge.old pred_edge.new
+    }
+{
+    let n = graph.vertex_count;
+    let mut u: usize = 0;
+    let mut changed: bool = false;
+    'vertices: while u < n {
+        match dist[u] {
+            Some(d) => {
+                if d == level {
+                    if bfs_relax_row(graph, source, level, u, dist, pred, pred_edge) {
+                        changed = true;
+                    }
+                }
+            }
+            None => {}
+        }
+        u += 1;
+    }
+    changed
+}
+
+/// Computes exact unweighted shortest-path distances and parent-edge witnesses from `source`
+/// using allocation-free level-synchronous BFS over caller-supplied buffers.
+#[total]
+pub fn bfs_into<'a>(
+    graph: Csr<'a>,
+    source: usize,
+    dist: &mut [Option<usize>],
+    pred: &mut [Option<usize>],
+    pred_edge: &mut [Option<usize>],
+)
+    requires {
+        source < graph.vertex_count
+        × (length dist.old ≡ graph.vertex_count)
+        × (length pred.old ≡ graph.vertex_count)
+        × (length pred_edge.old ≡ graph.vertex_count)
+    }
+    ensures {
+        specs.IsBfsResult graph.vertex_count graph.offsets.now graph.targets.now source
+            dist.new pred.new pred_edge.new
+    }
+{
+    let n = graph.vertex_count;
+    fill_copies(dist, None);
+    fill_copies(pred, None);
+    fill_copies(pred_edge, None);
+    dist[source] = Some(0);
+
+    let mut level: usize = 0;
+    let mut changed: bool = true;
+    'levels: while changed {
+        changed = bfs_expand_level(graph, source, level, dist, pred, pred_edge);
+        if changed {
+            level += 1;
+        }
+    }
+}
+
+/// Computes bounded stack-allocated BFS distances and parent-edge witnesses for any validated CSR
+/// graph with `vertex_count <= MAX_BFS_VERTICES` and `source < vertex_count`.
+///
+/// Returns `None` if `graph.vertex_count > MAX_BFS_VERTICES` or `source >= graph.vertex_count`.
+#[total]
+pub fn bfs_bounded<'a>(graph: Csr<'a>, source: usize) -> Option<BoundedBfs>
+    ensures {
+        elim result [
+          | Some res ↦
+              (res.vertex_count ≡ graph.vertex_count)
+              × graph.vertex_count ≤ specs.max_bfs_vertices
+              × source < graph.vertex_count
+              × specs.IsBfsResult graph.vertex_count graph.offsets.now graph.targets.now source
+                  (take graph.vertex_count res.dist)
+                  (take graph.vertex_count res.pred)
+                  (take graph.vertex_count res.pred_edge)
+          | None ↦ graph.vertex_count ≤ specs.max_bfs_vertices → source < graph.vertex_count → ⊥
+        ]
+    }
+{
+    let n = graph.vertex_count;
+    if n > MAX_BFS_VERTICES {
+        return None;
+    }
+    if source >= n {
+        return None;
+    }
+    let mut dist: [Option<usize>; MAX_BFS_VERTICES] = [None; MAX_BFS_VERTICES];
+    let mut pred: [Option<usize>; MAX_BFS_VERTICES] = [None; MAX_BFS_VERTICES];
+    let mut pred_edge: [Option<usize>; MAX_BFS_VERTICES] = [None; MAX_BFS_VERTICES];
+    {
+        let (dist_used, _) = dist.as_mut_slice().split_at_mut(n);
+        let (pred_used, _) = pred.as_mut_slice().split_at_mut(n);
+        let (pred_edge_used, _) = pred_edge.as_mut_slice().split_at_mut(n);
+        bfs_into(graph, source, dist_used, pred_used, pred_edge_used);
+    }
+    Some(BoundedBfs {
+        vertex_count: n,
+        dist,
+        pred,
+        pred_edge,
+    })
 }

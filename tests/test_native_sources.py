@@ -53,6 +53,68 @@ class NoBypass(unittest.TestCase):
         self.assertNotRegex(text, r"\bunsafe\b|dialect|#\[partial\]|\bextern\b")
         self.assertEqual(len(re.findall(r"^#\[total\]\npub fn ", text, re.M)), text.count("fn "))
 
+    def test_all_non_test_native_sources_are_total_and_safe(self):
+        sources = [p for p in NATIVE.glob("src/**/*.rt") if p.name != "tests.rt"]
+        self.assertTrue(sources)
+        for path in sources:
+            text = without_comments(path)
+            self.assertNotRegex(text, r"\bunsafe\b|dialect|#\[partial\]|\bextern\b", path)
+            self.assertEqual(
+                len(re.findall(r"^#\[total\]\npub fn ", text, re.M)), text.count("fn "), path
+            )
+
+    def test_native_csr_and_bfs_artifacts_present(self):
+        lib = without_comments(NATIVE / "src" / "lib.rt")
+        for symbol in (
+            "pub const MAX_BFS_VERTICES: usize = 64;",
+            "pub struct Csr<'a>",
+            "pub struct BoundedBfs",
+            "pub fn degree(",
+            "pub fn row_degree(",
+            "pub fn build_csr<'a>(",
+            "pub fn csr_row_degree<'a>(",
+            "pub fn csr_row_targets<'a>(",
+            "pub fn bfs_relax_row<'a>(",
+            "pub fn bfs_expand_level<'a>(",
+            "pub fn bfs_into<'a>(",
+            "pub fn bfs_bounded<'a>(",
+        ):
+            self.assertIn(symbol, lib)
+
+        specs = without_comments(NATIVE / "specs" / "Lib.antt")
+        for definition in (
+            "IsRow",
+            "HasDegree",
+            "HasNoRow",
+            "IsValidCsr",
+            "IsRowDegree",
+            "HasEdgeAt",
+            "HasEdge",
+            "Path",
+            "count_some",
+            "EdgesRelaxed",
+            "GroundedBy",
+            "IsBfsResult",
+        ):
+            self.assertRegex(specs, rf"\b{definition}\b")
+
+        invariants = NATIVE / "proofs" / "Invariants.antt"
+        self.assertTrue(invariants.is_file())
+        inv_text = without_comments(invariants)
+        for fn_name in ("build_csr", "bfs_relax_row", "bfs_expand_level", "bfs_into"):
+            self.assertRegex(inv_text, rf"\b{fn_name}\b")
+
+        proofs = without_comments(NATIVE / "proofs" / "Lib.antt")
+        for theorem in (
+            "row_degree-returns",
+            "offset_le_edges",
+            "valid_csr_has_degree",
+            "dist_le_path",
+            "path_of_dist",
+            "unreachable_no_path",
+        ):
+            self.assertRegex(proofs, rf"\b{theorem}\b")
+
 
 class CheckScript(unittest.TestCase):
     def run_check(self, *arguments):

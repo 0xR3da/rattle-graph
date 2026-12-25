@@ -1,0 +1,55 @@
+-- Loop invariants and termination measures for `csr` (`build_csr` and level-synchronous BFS).
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌, ◌<◌, ◌≤◌
+use Rattle.csr.crate.given {𝓁} as asked_for
+from Rattle.csr.specs use
+    BfsLevelState, BfsOuterState, BfsRowLoop, IsBfsResult, MonotoneBefore, TargetsInBoundsBefore
+from std.Bool use cond, false, true
+from std.Path use ◌≡◌
+
+abbrev pub build_csr : asked_for.build_csr-given
+build_csr = record {
+  offsets = λ now.
+      now.u ≤ now.args.vertex_count × MonotoneBefore now.args.offsets.now now.u;
+  offsets-measure = λ now. now.vertex_count - now.u;
+  targets = λ now.
+      now.e ≤ now.edges × TargetsInBoundsBefore now.args.vertex_count now.args.targets.now now.e;
+  targets-measure = λ now. now.edges - now.e;
+}
+
+abbrev pub bfs_relax_row : asked_for.bfs_relax_row-given
+bfs_relax_row = record {
+  edges = λ now.
+      now.start ≤ now.e
+      × now.e ≤ now.end
+      × BfsRowLoop now.args.graph.vertex_count now.args.graph.offsets.now now.args.graph.targets.now
+          now.args.source now.args.level now.args.u now.start now.e now.changed
+          now.args.dist.old now.dist.old now.args.pred.old now.pred.old
+          now.args.pred_edge.old now.pred_edge.old;
+  edges-measure = λ now. now.end - now.e;
+}
+
+abbrev pub bfs_expand_level : asked_for.bfs_expand_level-given
+bfs_expand_level = record {
+  vertices = λ now.
+      now.u ≤ now.n
+      × BfsLevelState now.n now.args.graph.offsets.now now.args.graph.targets.now
+          now.args.source now.args.level now.u now.changed
+          now.args.dist.old now.dist.old now.args.pred.old now.pred.old
+          now.args.pred_edge.old now.pred_edge.old;
+  vertices-measure = λ now. now.n - now.u;
+}
+
+abbrev pub bfs_into : asked_for.bfs_into-given
+bfs_into = record {
+  levels = λ now.
+      now.level < now.n
+      × (now.changed ≡ true
+          → BfsOuterState now.n now.args.graph.offsets.now now.args.graph.targets.now
+              now.args.source now.level now.dist.old now.pred.old now.pred_edge.old)
+      × (now.changed ≡ false
+          → IsBfsResult now.n now.args.graph.offsets.now now.args.graph.targets.now
+              now.args.source now.dist.old now.pred.old now.pred_edge.old);
+  levels-measure = λ now. cond now.changed (now.n - now.level) 0;
+}

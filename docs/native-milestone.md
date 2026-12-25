@@ -1,6 +1,6 @@
 # First Native Milestone: CSR Rows and BFS
 
-> **Status:** Slice 1, in [native/](../native), is **proved, built, and tested** at [`5c9cf6d`](https://github.com/0xR3da/rattle-graph/commit/5c9cf6dd46e424ce1208070fc33bdfd16db56acf). BFS is specified below and not written.
+> **Status:** Slice 1, in [native/](../native), is **proved, built, and tested** at [`5c9cf6d`](https://github.com/0xR3da/rattle-graph/commit/5c9cf6dd46e424ce1208070fc33bdfd16db56acf). A validated CSR + level-synchronous BFS candidate (including bounded `MAX_BFS_VERTICES = 64` and B1-B4 AnTT contracts/proofs) is now staged in [native/](../native) and documented in [docs/verified-csr-bfs-candidate.md](verified-csr-bfs-candidate.md) (**candidate pending CI**; not yet verified by `native/check.sh`).
 
 | CI record | Value |
 | --- | --- |
