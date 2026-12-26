@@ -1,10 +1,10 @@
-# Validated CSR Construction and BFS (Candidate Pending CI)
+# Validated Unweighted CSR and Level-Synchronous BFS
 
-> **Status:** Candidate pending CI. Native Rattle source, AnTT contracts, loop invariants, proof lemmas, and generated native tests are written under [native/](../native) and checked against the Python oracle and static guards, **not yet compiled or proof-checked by the pinned Rattle compiler in CI**. Only Slice 1 (`degree` and `row_degree` at `5c9cf6d`) has a passing native CI verdict so far.
+> **Status:** Proved, built, and tested in CI at [`29f4ce1`](https://github.com/0xR3da/rattle-graph/commit/29f4ce1533d46c6c49ce1dd26ad40f12ab7ce255). `native/check.sh` checked all proofs in `//:csr` and passed `//:csr_test` ([CI run](https://github.com/0xR3da/rattle-graph/actions/runs/51862851260/job/160341635279)) against `anthropics/rattle` at `3237c1496bb7566637d2bacf51c67d8c984d4e56` with Bazel 9.3.1. There is no upstream release yet, and the unofficial registry mirror still tracks the earlier `acd577c` (`degree` and `row_degree` only).
 
-## Targets to Check in CI
+## Checked Targets
 
-All new items live inside the existing `core`-only crate in [native/BUILD.bazel](../native/BUILD.bazel) and use [native/check.sh](../native/check.sh) unchanged:
+All items live inside the existing `core`-only crate in [native/BUILD.bazel](../native/BUILD.bazel) and are checked with [native/check.sh](../native/check.sh):
 
 ```sh
 native/check.sh PATH_TO_UPSTREAM_ROOT --jobs=2
@@ -13,38 +13,47 @@ native/check.sh PATH_TO_UPSTREAM_ROOT --jobs=2
 | Target | Role |
 | --- | --- |
 | `//:csr` | Builds and proof-checks [native/src/lib.rt](../native/src/lib.rt), [native/specs/Lib.antt](../native/specs/Lib.antt), [native/proofs/Invariants.antt](../native/proofs/Invariants.antt), and [native/proofs/Lib.antt](../native/proofs/Lib.antt) |
-| `//:csr_test` | Proves and executes [native/src/tests.rt](../native/src/tests.rt) against all valid/invalid shared fixtures and bounded-BFS limits |
+| `//:csr_test` | Proves and executes [native/src/tests.rt](../native/src/tests.rt) against all valid/invalid shared fixtures, empty-graph handling, and bounded-BFS limits |
 | `//:csr.dev` / `//:csr.tests.dev` | Fast incremental proof recheck during iteration (not a verdict) |
 
-## Vertical Slice Scope
+## Checked Scope and Preconditions
 
 Every non-test function in [native/src/lib.rt](../native/src/lib.rt) is safe, allocation-free (`core`-only), and marked `#[total]`. No `unsafe`, `#[partial]`, `dialect`, `extern`, proof holes (`?`), or axioms are used.
 
-### 1. Validated Unweighted CSR (`Csr<'a>`)
+### 1. Single-Row Degree Helpers (Slice 1)
 
-- **`Csr<'a>`** holds `vertex_count: usize`, `offsets: &'a [usize]`, `targets: &'a [usize]`, and `ghost valid: { specs.IsValidCsr vertex_count offsets.now targets.now }` covering properties 1-4 of [docs/contracts.md](contracts.md) (length `n + 1`, `offsets[0] == 0`, `offsets[n] == targets.len()`, monotonicity, and `targets[e] < n`).
-- **`build_csr(vertex_count, offsets, targets) -> Option<Csr<'a>>`** validates all four invariants with overflow-safe length checking (`offsets.len() == 0 || offsets.len() - 1 != vertex_count`) and returns `Some(Csr)` iff `IsValidCsr` holds.
-- **`csr_row_degree(graph, u)`** and **`csr_row_targets(graph, u)`** expose infallible row degree and outgoing target slices for any `u < graph.vertex_count`. `offset_le_edges` and `valid_csr_has_degree` in [native/proofs/Lib.antt](../native/proofs/Lib.antt) link `IsRowDegree` back to Slice 1's existential `HasDegree`.
+- **`degree(start, end)`**: requires `start <= end`; ensures `start + result == end`.
+- **`row_degree(offsets, edges, u)`**: no precondition; returns `Some(d)` iff `offsets[u]` and `offsets[u + 1]` exist with `offsets[u + 1] == offsets[u] + d <= edges`, without validating the rest of the graph.
 
-### 2. Allocation-Free Level-Synchronous BFS and Bounded Slice
+### 2. Validated Unweighted CSR (`Csr<'a>`)
+
+- **`Csr<'a>`** holds `vertex_count: usize`, `offsets: &'a [usize]`, `targets: &'a [usize]`, and private `ghost valid: { specs.IsValidCsr vertex_count offsets.now targets.now }` covering unweighted properties 1-4 of [docs/contracts.md](contracts.md) (length `n + 1`, `offsets[0] == 0`, `offsets[n] == targets.len()`, monotonicity, and `targets[e] < n`). Self-loops, parallel edges, unsorted neighbor lists, and empty graphs (`vertex_count == 0`) are allowed.
+- **`build_csr(vertex_count, offsets, targets) -> Option<Csr<'a>>`** has no precondition, checks length without overflow (`offsets.len() == 0 || offsets.len() - 1 != vertex_count`), and returns `Some(Csr)` iff `IsValidCsr` holds.
+- **`csr_row_degree(graph, u)`** and **`csr_row_targets(graph, u)`** require `u < graph.vertex_count` and return the row out-degree and outgoing target slice `targets[offsets[u]..offsets[u + 1]]`. `offset_le_edges` and `valid_csr_has_degree` in [native/proofs/Lib.antt](../native/proofs/Lib.antt) link `IsRowDegree` back to Slice 1's existential `HasDegree`.
+
+### 3. Allocation-Free Level-Synchronous BFS and Bounded Slice
 
 To remain pure `core` (no heap allocator or queue uniqueness/pigeonhole proof burden), BFS is structured as three single-loop functions plus an explicitly bounded wrapper:
 
-- **`bfs_relax_row`**: scans `offsets[u]..offsets[u + 1]` for one vertex `u` at distance `level`, writing `dist[v] = Some(level + 1)`, `pred[v] = Some(u)`, and `pred_edge[v] = Some(e)` only when `dist[v]` is `None`.
-- **`bfs_expand_level`**: scans `u in 0..n` for one frontier `level`.
-- **`bfs_into`**: clears caller-provided `dist`, `pred`, and `pred_edge` slices of length `n` via `core::slice::fill_copies`, sets `dist[source] = Some(0)`, and advances `level` while `changed` is `true`.
-- **`bfs_bounded`**: stack-allocated vertical slice with explicit limit **`MAX_BFS_VERTICES = 64`**. Returns `None` when `graph.vertex_count > 64` or `source >= graph.vertex_count`; otherwise delegates `0..vertex_count` prefixes to `bfs_into` and returns `Some(BoundedBfs)`.
+- **`bfs_relax_row`**: requires `source < n`, `u < n`, `level < n`, `dist[u] == Some(level)`, and `BfsRowPre`. Scans `offsets[u]..offsets[u + 1]`, writing `dist[v] = Some(level + 1)`, `pred[v] = Some(u)`, and `pred_edge[v] = Some(e)` only when `dist[v]` is `None`, ensuring `BfsRowPost`.
+- **`bfs_expand_level`**: requires `source < n`, `level < n`, and `BfsOuterState`. Scans `u in 0..n` for one frontier `level`, ensuring `BfsAfterLevel`.
+- **`bfs_into`**: requires a validated `Csr`, `source < n`, and caller-provided `dist`, `pred`, and `pred_edge` slices of length `n`. Clears them via `core::slice::fill_copies`, sets `dist[source] = Some(0)`, advances `level` while `changed` is `true`, and ensures `IsBfsResult`.
+- **`bfs_bounded`**: takes any validated `Csr` with no extra precondition and enforces the explicit stack limit **`MAX_BFS_VERTICES = 64`**. Returns `None` iff `graph.vertex_count > 64` or `source >= graph.vertex_count` (including empty graphs); otherwise delegates `0..vertex_count` prefixes to `bfs_into` and returns `Some(BoundedBfs)` whose `0..vertex_count` prefixes satisfy `IsBfsResult`.
 
-## Contract and Proof Structure (B1-B4 Candidate)
+## Contract and Proof Structure (B1-B4)
 
-- **B1 (Termination and bounds):** Each loop (`'offsets`, `'targets`, `'edges`, `'vertices`, `'levels`) has a decreasing measure in [native/proofs/Invariants.antt](../native/proofs/Invariants.antt). `'levels` uses `cond now.changed (now.n - now.level) 0`, justified by `count_some` strictly increasing whenever `changed` is `true` and bounded above by `length dist ≡ n`.
+- **B1 (Termination and bounds):** Each loop (`'offsets`, `'targets`, `'edges`, `'vertices`, `'levels`) has a decreasing measure in [native/proofs/Invariants.antt](../native/proofs/Invariants.antt). `'levels` uses `cond now.changed (now.graph.vertex_count - now.level) 0`, justified by `count_some` strictly increasing whenever `changed` is `true` and bounded above by `length dist ≡ n`.
 - **B2 (Postconditions 1-3):** `IsBfsResult` states buffer lengths, `HasAt dist source (some 0)`, existential-free `EdgesRelaxed` (via `DistLe` and `HasEdgeAt`), and `GroundedBy` using explicit `(pred, pred_edge)` witnesses. `relaxed_exists` and `grounded_exists` recover the existential forms from [docs/native-milestone.md](native-milestone.md).
 - **B3 (No distance overflow):** `level_plus_one_lt_n` proves `level + 1 < n` before every `Some(level + 1)` write and `level += 1`, establishing `BoundedDist n dist` (`d < n`).
-- **B4 (Exact shortest-path optimality):** Standalone AnTT theorems `dist_le_path` (upper bound over `Path`), `path_of_dist` (constructive walk of length `d`), and `unreachable_no_path` (`dist[v] = none` rules out any walk) live in [native/proofs/Lib.antt](../native/proofs/Lib.antt).
+- **B4 (Exact shortest-path optimality):** Standalone AnTT theorems `dist_le_path` (upper bound over `Path`), `path_of_dist` (constructive walk of length `d`), and `unreachable_no_path` (`dist[v] = none` rules out any walk) are proved in [native/proofs/Lib.antt](../native/proofs/Lib.antt) and checked when `//:csr` builds.
+- **Tactics and handwritten MIR goals:** Per-function rulesets (`*-default_tactic`) close the standard obligations, while six direct proof terms in [native/proofs/Lib.antt](../native/proofs/Lib.antt) (`row_degree-returns`, `bfs_relax_row-edges-preserved`, `bfs_relax_row-returns`, `bfs_into-levels-init`, `bfs_into-levels-preserved`, and `bfs_bounded-returns`) discharge the transition and prefix-projection goals.
 
-## Explicit Limits and Pending CI Verification
+## Explicit Limits and Trust Base
 
-- **Native proofs not yet machine-checked in CI:** This host lacks AVX2, Bazel 9.3.1, and the bootstrapped `rattle` executable, so `native/check.sh` has not been run on the new code. Per-function rulesets (`*-default_tactic`) may still need targeted manual goal adapters once CI prints any remaining open obligations from `Rattle.csr.crate.needs`.
-- **Explicit bounded-slice limit:** `bfs_bounded` rejects graphs with `vertex_count > 64`; larger graphs must use caller-buffered `bfs_into`.
-- **Time complexity trade-off:** Level-synchronous BFS avoids heap allocation and queue-deduplication proofs at the cost of `O(D * (n + m))` work (`D < n` diameter) rather than `O(n + m)` queue BFS.
-- **Python oracle separation:** [tests/native_csr.py](../tests/native_csr.py) and [tests/test_native_bfs_oracle.py](../tests/test_native_bfs_oracle.py) validate the algorithm, fixtures, bounded limits, forged-output rejection, and exhaustive 3-vertex graphs against `reference.dijkstra` and `brute_force`, but no formal proof links Python to Rattle.
+- **Unweighted graphs only (no native Dijkstra):** `//:csr` does not cover weighted CSR (property 5), `is_simple`, `is_symmetric`, weighted `dijkstra_sssp`, or `topological_sort`. Weighted `dijkstra_sssp` exists only as the unverified Python reference model in [reference/](../reference/).
+- **No upstream release yet:** No official release has been cut for `29f4ce1`; the unofficial Rattle on Legs Bazel mirror (`0.0.0-20261222`) mirrors `acd577c` (`degree` and `row_degree` only).
+- **Explicit bounded-slice limit:** `bfs_bounded` rejects graphs with `vertex_count > 64` or `source >= vertex_count` (including `vertex_count == 0`), and its postcondition constrains only the `0..vertex_count` prefix of each returned array; larger graphs must use caller-buffered `bfs_into`.
+- **Time complexity trade-off:** Level-synchronous BFS avoids heap allocation and queue-deduplication proofs at the cost of `O(D * (n + m))` work (`D < n` reachable diameter) rather than `O(n + m)` queue BFS.
+- **No deterministic witness tie-breaking:** `dist` is uniquely determined, whereas `pred` and `pred_edge` are constrained only to be valid shortest-path witnesses.
+- **Library proof and trusted tools:** `//:csr` is a library proof; per Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md), rely on library contracts only from a verified program. The check trusts AnTT, Rattle's front end and logic definitions, Bazel 9.3.1, and the bootstrapped `rattle` executable.
+- **Python oracle separation:** [tests/native_csr.py](../tests/native_csr.py) and [tests/test_native_bfs_oracle.py](../tests/test_native_bfs_oracle.py) test the algorithm, fixtures, bounded limits, forged-output rejection, and exhaustive 3-vertex graphs against `reference.dijkstra` and `brute_force`, but no formal proof links Python to Rattle.

@@ -1,6 +1,6 @@
 # Contract Proposals
 
-> **Status:** Draft specification for design review. All signatures below are human-readable, non-runnable contracts intended to guide future Rattle implementations and proofs. Only `dijkstra_sssp` has an executable counterpart, a [Python reference model and checker](#executable-reference-python).
+> **Status:** Draft specification for design review. All signatures below are human-readable, non-runnable contracts intended to guide Rattle implementations and proofs. Unweighted CSR properties 1-4 (section 1) are now implemented and proved in [native/src/lib.rt](../native/src/lib.rt) alongside unweighted BFS (see [docs/native-milestone.md](native-milestone.md)); weighted CSR (property 5), `is_simple`, `is_symmetric`, `dijkstra_sssp`, and `topological_sort` have no native Rattle implementation yet, and `dijkstra_sssp` exists only as a [Python reference model and checker](#executable-reference-python).
 
 > **Rattle Alignment Note:** Following the upstream [Rattle Guide](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md), future executable contracts will map caller obligations to `requires` (proven by the caller), return guarantees to `ensures` (guaranteed on function return), and shared mathematical predicates and lemmas to AnTT definitions under `specs/`. The prose and pseudocode here are conceptual only and do not claim real Rattle syntax.
 
