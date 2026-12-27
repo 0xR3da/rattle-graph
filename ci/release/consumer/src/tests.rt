@@ -1,0 +1,111 @@
+//! Each expected value is worked out by hand from what the release promises.
+
+use crate::{checked_graph, degree_in, hops, out_degree, product, search, slice_product, sum_of_squares};
+
+#[test]
+fn degrees() {
+    assert!(matches!(out_degree(&[0, 2, 3, 5, 6, 6], 6, 0), Some(2)));
+    assert!(matches!(out_degree(&[0, 2, 3, 5, 6, 6], 6, 4), Some(0)));
+    assert!(matches!(out_degree(&[0, 2, 3, 5, 6, 6], 6, 5), None));
+    assert!(matches!(out_degree(&[0, 2], 1, 0), None));
+}
+
+#[test]
+fn products() {
+    assert!(product([[1, 2], [3, 4]], [5, 6]) == [17, 39]);
+    assert!(product([[255, 255], [255, 255]], [255, 255]) == [130050, 130050]);
+}
+
+#[test]
+fn graph() {
+    match checked_graph(5, &[0, 2, 3, 5, 6, 6], &[1, 2, 3, 1, 3, 4]) {
+        Some(graph) => {
+            assert!(graph.vertex_count == 5);
+            assert!(matches!(degree_in(graph, 2), Some(2)));
+            assert!(matches!(degree_in(graph, 4), Some(0)));
+            assert!(matches!(degree_in(graph, 5), None));
+            assert!(matches!(search(graph, 5), None));
+            match search(graph, 2) {
+                Some(found) => {
+                    assert!(found.vertex_count == 5);
+                    assert!(matches!(found.dist[0], None));
+                    assert!(matches!(found.dist[1], Some(1)));
+                    assert!(matches!(found.dist[2], Some(0)));
+                    assert!(matches!(found.dist[3], Some(1)));
+                    assert!(matches!(found.dist[4], Some(2)));
+                    // Only edge 5, from 3, leads to 4.
+                    assert!(matches!(found.pred[4], Some(3)));
+                    assert!(matches!(found.pred_edge[4], Some(5)));
+                }
+                None => assert!(false),
+            }
+        }
+        None => assert!(false),
+    }
+}
+
+#[test]
+fn not_a_graph() {
+    // No offsets, too few, a first one that isn't 0, one that falls, and a target that isn't a vertex.
+    assert!(matches!(checked_graph(0, &[], &[]), None));
+    assert!(matches!(checked_graph(2, &[0, 1], &[1]), None));
+    assert!(matches!(checked_graph(1, &[1, 1], &[0]), None));
+    assert!(matches!(checked_graph(2, &[0, 2, 1], &[0]), None));
+    assert!(matches!(checked_graph(1, &[0, 1], &[1]), None));
+}
+
+#[test]
+fn search_limit() {
+    let at_limit: [usize; 65] = [0; 65];
+    match checked_graph(64, &at_limit, &[]) {
+        Some(graph) => {
+            match search(graph, 63) {
+                Some(found) => {
+                    assert!(matches!(found.dist[63], Some(0)));
+                    assert!(matches!(found.dist[0], None));
+                }
+                None => assert!(false),
+            }
+        }
+        None => assert!(false),
+    }
+
+    let over_limit: [usize; 66] = [0; 66];
+    match checked_graph(65, &over_limit, &[]) {
+        Some(graph) => {
+            assert!(matches!(search(graph, 0), None));
+        }
+        None => assert!(false),
+    }
+}
+
+#[test]
+fn hop_counts() {
+    assert!(matches!(hops(5, &[0, 2, 3, 5, 6, 6], &[1, 2, 3, 1, 3, 4], 0, 4), Some(3)));
+    assert!(matches!(hops(5, &[0, 2, 3, 5, 6, 6], &[1, 2, 3, 1, 3, 4], 4, 4), Some(0)));
+    // There is no path, no such vertex, no such source, and no such graph.
+    assert!(matches!(hops(5, &[0, 2, 3, 5, 6, 6], &[1, 2, 3, 1, 3, 4], 2, 0), None));
+    assert!(matches!(hops(5, &[0, 2, 3, 5, 6, 6], &[1, 2, 3, 1, 3, 4], 0, 5), None));
+    assert!(matches!(hops(5, &[0, 2, 3, 5, 6, 6], &[1, 2, 3, 1, 3, 4], 5, 0), None));
+    assert!(matches!(hops(1, &[0, 1], &[1], 0, 0), None));
+}
+
+#[test]
+fn slice_products() {
+    assert!(slice_product(&[], &[]) == Some(0));
+    assert!(slice_product(&[1, 2, 3], &[1, 0, 2]) == Some(7));
+    assert!(slice_product(&[255, 2, 1], &[255, 255, 1]) == Some(65536));
+    assert!(slice_product(&[1, 2], &[1]) == None);
+    assert!(sum_of_squares(&[3, 4]) == Some(25));
+}
+
+#[test]
+fn slice_limit() {
+    let full: [u8; 66051] = [255; 66051];
+    assert!(slice_product(&full, &full) == Some(4294966275));
+    assert!(sum_of_squares(&full) == Some(4294966275));
+
+    let too_long: [u8; 66052] = [0; 66052];
+    assert!(slice_product(&too_long, &too_long) == None);
+    assert!(sum_of_squares(&too_long) == None);
+}

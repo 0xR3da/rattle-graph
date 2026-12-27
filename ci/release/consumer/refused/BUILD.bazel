@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# It has to fail, so `manual` keeps it out of a build of all targets.
+rattle_library(
+    name = "refused",
+    tags = ["manual"],
+    deps = [
+        "@rattle_graph//:csr",
+        "@rattle_linalg//dense",
+    ],
+)

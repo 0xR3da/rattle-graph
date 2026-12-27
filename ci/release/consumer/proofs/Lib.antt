@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.consumer.crate.needs {𝓁} as needs
+-- This proves every goal that has no answer below.
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- Each of these is the archive's own promise as it stands.
+pub out_degree-returns : needs.out_degree-returns-goal
+out_degree-returns known = known.row_degree.ensures.value
+
+pub checked_graph-returns : needs.checked_graph-returns-goal
+checked_graph-returns known = known.build_csr.ensures.value
+
+pub search-returns : needs.search-returns-goal
+search-returns known = known.bfs_bounded.ensures.value
+
+pub slice_product-returns : needs.slice_product-returns-goal
+slice_product-returns known = known.dot_slice.ensures.value
+
+pub degree_in-returns : needs.degree_in-returns-goal
+degree_in-returns known = known.csr_row_degree.ensures.value
+
+pub sum_of_squares-returns : needs.sum_of_squares-returns-goal
+sum_of_squares-returns known = known.dot_bounded.ensures.value

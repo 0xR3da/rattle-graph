@@ -1,0 +1,13 @@
+//! Neither call meets its `requires`, so check.sh needs this crate to fail at just those two goals.
+//! A build that passes prints nothing about proofs, so this is what shows in the log that they were checked.
+
+use csr::{Csr, csr_row_degree};
+use dense::dot_bounded;
+
+pub fn degree_of_any<'a>(graph: Csr<'a>, u: usize) -> usize {
+    csr_row_degree(graph, u)
+}
+
+pub fn dot_of_any(a: &[u8], b: &[u8]) -> u32 {
+    dot_bounded(a, b)
+}

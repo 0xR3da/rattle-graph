@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "consumer",
+    deps = [
+        "@rattle_graph//:csr",
+        "@rattle_linalg//dense",
+    ],
+)
+
+rattle_test(
+    name = "consumer_test",
+    size = "small",
+    crate = ":consumer",
+)

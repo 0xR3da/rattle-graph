@@ -1,0 +1,3 @@
+-- The archives' own definitions, and not copies of them.
+pub from Rattle.csr.specs use HasDegree, HasNoRow, IsBfsResult, IsRowDegree, IsValidCsr, max_bfs_vertices
+pub from Rattle.dense.specs use dot, matvec

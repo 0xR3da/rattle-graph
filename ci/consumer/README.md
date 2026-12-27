@@ -30,16 +30,7 @@ Bazel keeps results between runs. For a clean one, first run `bazel --ignore_all
 2. If the releases need another Rattle commit, change it in `check.sh`, and the commit, hash and cache key in the workflow. `bootstrap.yml` has to build that compiler first.
 3. Run `check.sh`, or push to `ci/source-toolchain`. `mod show_repo` prints each archive's URL and integrity, so compare those with the release's.
 
-To check a release's archive before the registry has it, replace that package's `single_version_override` with this. Each module is in its repository's `native/` folder:
-
-```starlark
-archive_override(
-    module_name = "rattle_graph",
-    integrity = "sha256-...",
-    strip_prefix = "rattle-graph-0.1.0/native",
-    urls = ["https://github.com/0xR3da/rattle-graph/archive/refs/tags/v0.1.0.tar.gz"],
-)
-```
+Before the registry has it, [the release gate](../release/README.md) checks the archives themselves. In CI it reads them from this folder, but nothing else here does.
 
 ## What a pass doesn't show
 

@@ -6,6 +6,9 @@ on:
     paths:
       - .github/workflows/consumer.yml
       - ci/consumer/**
+      # These are the release gate's, in release.yml.
+      - '!ci/consumer/SHA256SUMS'
+      - '!ci/consumer/*.tar.gz'
 
 permissions:
   contents: read

@@ -1,0 +1,130 @@
+//! Calls both v0.1.0 packages, and is proved from their contracts alone.
+//!
+//! Five of these only pass a call on, and state what the release says of it. So if an archive promises less, its
+//! function here isn't proved.
+
+#[cfg(test)]
+mod tests;
+
+use csr::{BoundedBfs, Csr, bfs_bounded, build_csr, csr_row_degree, row_degree};
+use dense::{dot_bounded, dot_slice, matvec};
+
+#[total]
+pub fn out_degree(offsets: &[usize], edges: usize, u: usize) -> Option<usize>
+    ensures {
+        elim result [
+          | Some it ↦ specs.HasDegree offsets.now edges u it
+          | None ↦ specs.HasNoRow offsets.now edges u
+        ]
+    }
+{
+    row_degree(offsets, edges, u)
+}
+
+#[total]
+pub fn checked_graph<'a>(
+    vertex_count: usize,
+    offsets: &'a [usize],
+    targets: &'a [usize],
+) -> Option<Csr<'a>>
+    ensures {
+        elim result [
+          | Some graph ↦
+              (graph.vertex_count ≡ vertex_count)
+              × (graph.offsets.now ≡ offsets.now)
+              × (graph.targets.now ≡ targets.now)
+              × specs.IsValidCsr vertex_count offsets.now targets.now
+          | None ↦ specs.IsValidCsr vertex_count offsets.now targets.now → ⊥
+        ]
+    }
+{
+    build_csr(vertex_count, offsets, targets)
+}
+
+#[total]
+pub fn search<'a>(graph: Csr<'a>, source: usize) -> Option<BoundedBfs>
+    ensures {
+        elim result [
+          | Some found ↦
+              (found.vertex_count ≡ graph.vertex_count)
+              × graph.vertex_count ≤ specs.max_bfs_vertices
+              × source < graph.vertex_count
+              × specs.IsBfsResult graph.vertex_count graph.offsets.now graph.targets.now source
+                  (take graph.vertex_count found.dist)
+                  (take graph.vertex_count found.pred)
+                  (take graph.vertex_count found.pred_edge)
+          | None ↦ graph.vertex_count ≤ specs.max_bfs_vertices → source < graph.vertex_count → ⊥
+        ]
+    }
+{
+    bfs_bounded(graph, source)
+}
+
+#[total]
+pub fn product(m: [[u8; 2]; 2], x: [u8; 2]) -> [u32; 2]
+    ensures { result ≡ specs.matvec m x }
+{
+    matvec(m, x)
+}
+
+#[total]
+pub fn slice_product(a: &[u8], b: &[u8]) -> Option<u32>
+    ensures {
+        elim result [
+          | Some total ↦ (length a.now ≡ length b.now) × (length a.now ≤ 66051) × (total ≡ specs.dot a.now b.now)
+          | None ↦ ¬ ((length a.now ≡ length b.now) × (length a.now ≤ 66051))
+        ]
+    }
+{
+    dot_slice(a, b)
+}
+
+/// The branch is what meets `csr_row_degree`'s `requires`.
+#[total]
+pub fn degree_in<'a>(graph: Csr<'a>, u: usize) -> Option<usize>
+    ensures {
+        elim result [
+          | Some it ↦ specs.IsRowDegree graph.offsets.now (length graph.targets.now) u it
+          | None ↦ graph.vertex_count ≤ u
+        ]
+    }
+{
+    if u >= graph.vertex_count {
+        return None;
+    }
+    Some(csr_row_degree(graph, u))
+}
+
+/// The branch is what meets `dot_bounded`'s `requires`.
+#[total]
+pub fn sum_of_squares(a: &[u8]) -> Option<u32>
+    ensures {
+        elim result [
+          | Some total ↦ total ≡ specs.dot a.now a.now
+          | None ↦ 66051 < length a.now
+        ]
+    }
+{
+    if a.len() > 66051 {
+        return None;
+    }
+    Some(dot_bounded(a, a))
+}
+
+/// How many edges a shortest path from `source` to `v` has.
+///
+/// `dist` has 64 elements, and nothing here compares `v` with that. That it is in bounds follows from `build_csr`'s
+/// and `bfs_bounded`'s contracts together.
+#[total]
+pub fn hops(vertex_count: usize, offsets: &[usize], targets: &[usize], source: usize, v: usize) -> Option<usize> {
+    let Some(graph) = build_csr(vertex_count, offsets, targets) else {
+        return None;
+    };
+    if v >= vertex_count {
+        return None;
+    }
+    let Some(found) = bfs_bounded(graph, source) else {
+        return None;
+    };
+    found.dist[v]
+}

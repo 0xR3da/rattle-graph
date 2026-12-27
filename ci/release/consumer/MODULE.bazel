@@ -1,0 +1,10 @@
+"""A project outside both repositories that uses version 0.1.0 of their packages, as a stranger would.
+
+check.sh gives a registry that has only the two archives, and says where Rattle is. All other modules come from the BCR.
+"""
+
+module(name = "rattle_consumer")
+
+bazel_dep(name = "rattle")
+bazel_dep(name = "rattle_graph", version = "0.1.0")
+bazel_dep(name = "rattle_linalg", version = "0.1.0")
