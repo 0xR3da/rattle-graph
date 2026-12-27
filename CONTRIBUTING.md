@@ -11,7 +11,7 @@ Until the core contracts stabilize, we are focusing on documentation and mathema
 3. **API and interoperability design:** Suggest clean representation invariants that pair well with sparse matrices in [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
 4. **Reference model fixes:** Report or fix any graph where [reference/](reference/) disagrees with [docs/contracts.md](docs/contracts.md), with a test that fails first.
 
-Please hold off on submitting new native Rattle code, reference models for other algorithms, or packaging files until Phase 1 opens.
+Phase 1 implementation is underway (see the [roadmap](README.md#planned-features-and-roadmap)). Please still hold off on unsolicited submissions of new native Rattle code, reference models for other algorithms, or packaging files: get agreement on the scope in an issue first.
 
 ## Working on the Reference Model
 

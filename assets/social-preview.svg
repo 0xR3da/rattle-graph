@@ -187,7 +187,7 @@
 
   <g id="typography">
     <rect x="84" y="202" width="44" height="3" rx="1.5" fill="url(#accentBar)"/>
-    <text x="84" y="242" font-family="Adwaita Mono, Liberation Mono, monospace" font-size="15.5" font-weight="700" letter-spacing="3.6" fill="#6EE7C8">DESIGN PROPOSAL</text>
+    <text x="84" y="242" font-family="Adwaita Mono, Liberation Mono, monospace" font-size="15.5" font-weight="700" letter-spacing="3.6" fill="#6EE7C8">PROVED CSR + BFS</text>
     <text x="80" y="334" font-family="Adwaita Sans, Liberation Sans, sans-serif" font-size="82" font-weight="700" letter-spacing="-1.5" fill="#F4F7FB">rattle-graph</text>
     <text x="84" y="396" font-family="Adwaita Sans, Liberation Sans, sans-serif" font-size="28" font-weight="400" letter-spacing="-0.15" fill="#A0B0C6">Graph algorithms for Rattle</text>
   </g>
