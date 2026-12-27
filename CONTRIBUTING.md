@@ -30,13 +30,13 @@ python3 -m examples.dijkstra_reference
 
 ## Native Code and Fixtures
 
-[docs/native-milestone.md](docs/native-milestone.md) describes the native CSR and BFS code, what is proved about it, and the CI run that checked it. Fixture corrections and new cases are welcome now:
+[docs/native-milestone.md](docs/native-milestone.md) describes the native CSR and BFS code, what is proved about it, and the CI runs that checked it. Fixture corrections and new cases are welcome now:
 
 - Work out `degrees` and `dist` by hand; do not copy them from the model's output.
 - Make each invalid graph break the one CSR property it names.
 - Run `python3 -m tests.native_csr` to regenerate the native tests, and then `python3 -m unittest tests.test_unit_weight_fixtures tests.test_native_sources`.
 - Never skip a proof: no `proved = False`, `unproved` module, axiom, or hole.
-- Do not describe native code as compiled or verified without the exact upstream commit, command, and output. The recorded result is for `29f4ce1`, so a change under `native/` needs a new passing run of `native/check.sh`.
+- Do not describe native code as compiled or verified without the exact upstream commit, command, and output. The recorded results are for `29f4ce1` and the 0.1.0 archive, so a change under `native/` needs a new passing run of `native/check.sh`.
 
 ## Design Standards
 

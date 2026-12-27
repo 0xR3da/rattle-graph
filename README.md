@@ -26,9 +26,9 @@ assert!(matches!(row_degree(&[0, 2, 1], 1, 0), None));
 assert!(matches!(build_csr(2, &[0, 2, 1], &[0]), None));
 ```
 
-[A CI run](https://github.com/0xR3da/rattle-graph/actions/runs/51862851260/job/160341635279) of `native/check.sh` at [`29f4ce1`](https://github.com/0xR3da/rattle-graph/commit/29f4ce1533d46c6c49ce1dd26ad40f12ab7ce255) checked the proofs, built `//:csr`, and passed `//:csr_test`, which runs these assertions across all shared fixtures and bounded-BFS limits.
+[A CI run](https://github.com/0xR3da/rattle-graph/actions/runs/52076044347) on the [0.1.0 release archive](#installation) checked the proofs, built `//:csr`, and passed `//:csr_test`, which runs these assertions across all shared fixtures and bounded-BFS limits.
 
-**Status:** Early stage, with no upstream release yet (an unofficial Bazel mirror of an older commit exposing `degree` and `row_degree` only is listed under [Installation](#installation)). Native Rattle proves unweighted CSR validation (`Csr`, `build_csr`), row queries (`degree`, `row_degree`, `csr_row_degree`, `csr_row_targets`), and unweighted level-synchronous BFS (`bfs_into`, `bfs_bounded`, and frontier helpers). There is no native weighted CSR, `dijkstra_sssp`, or `topological_sort` code. Weighted `dijkstra_sssp` exists only as a [Python reference model and checker](#python-reference-model), which is tested but not verified. `rattle-graph` is an independent project by [0xR3da](https://github.com/0xR3da), not affiliated with or endorsed by Anthropic, developed alongside sibling project [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
+**Status:** Early stage. [0.1.0](https://github.com/0xR3da/rattle-graph/releases/tag/v0.1.0) is the first official release (see [Installation](#installation)). Native Rattle proves unweighted CSR validation (`Csr`, `build_csr`), row queries (`degree`, `row_degree`, `csr_row_degree`, `csr_row_targets`), and unweighted level-synchronous BFS (`bfs_into`, `bfs_bounded`, and frontier helpers). There is no native weighted CSR, `dijkstra_sssp`, or `topological_sort` code. Weighted `dijkstra_sssp` exists only as a [Python reference model and checker](#python-reference-model), which is tested but not verified. `rattle-graph` is an independent project by [0xR3da](https://github.com/0xR3da), not affiliated with or endorsed by Anthropic, developed alongside sibling project [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
 
 ## What Is Proved
 
@@ -50,7 +50,7 @@ The contracts are in [native/src/lib.rt](native/src/lib.rt) with specifications 
 What this doesn't show (limits and trust base):
 
 - **No weighted graphs or native Dijkstra.** `//:csr` covers unweighted CSR and BFS only. Weighted CSR (property 5), `is_simple`, `is_symmetric`, `dijkstra_sssp`, and `topological_sort` have no native Rattle implementation yet.
-- **Bounded capacity and asymptotic work.** `bfs_bounded` rejects graphs with `vertex_count > 64` (larger graphs must provide caller-owned slices to `bfs_into`), and its contract constrains only the `0..vertex_count` prefix of each fixed array. Level-synchronous BFS avoids allocation and queue-uniqueness proofs at the cost of `O(D * (n + m))` work (`D < n` reachable diameter) rather than `O(n + m)`. The contract does not specify deterministic tie-breaking for `pred` or `pred_edge`.
+- **Bounded capacity and asymptotic work.** `bfs_bounded` rejects graphs with `vertex_count > 64` (larger graphs must provide caller-owned slices to `bfs_into`), and its contract constrains only the `0..vertex_count` prefix of each fixed array. Level-synchronous BFS avoids allocation and queue-uniqueness proofs at the cost of `O(D * (n + m))` work (`D < n` reachable diameter) rather than `O(n + m)`. The contract does not specify deterministic tie-breaking for `pred` or `pred_edge`. As in any Rattle program, a call can still run out of stack.
 - **Single-row `row_degree` does not validate a graph.** `row_degree` still reads only two offsets and ignores targets (`row_degree(&[1, 1], 1, 0)` is `Some(0)`); full unweighted CSR validation requires `build_csr`.
 - **That any program using the crate is verified.** `//:csr` is a library, and Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) says to rely on a library's contracts only from a verified program, since some checks need the whole program.
 - **That the tools are correct.** The proofs are about the compiler's intermediate representation (MIR). They rely on AnTT (the proof checker), Rattle's front end and definitions, Bazel 9.3.1, and the `rattle` executable, which is not itself verified.
@@ -61,25 +61,27 @@ To check it yourself, bootstrap the pinned Rattle commit, which takes hours, and
 native/check.sh PATH_TO_UPSTREAM_ROOT --jobs=2
 ```
 
-This trusts the compiler that you built. [docs/native-milestone.md](docs/native-milestone.md) and [docs/verified-csr-bfs-candidate.md](docs/verified-csr-bfs-candidate.md) have the requirements, exact contracts, proof structure, and CI record.
+This trusts the compiler that you built. The [release archive](#installation) has the same script, as `check.sh` in its top folder. [docs/native-milestone.md](docs/native-milestone.md) and [docs/verified-csr-bfs-candidate.md](docs/verified-csr-bfs-candidate.md) have the requirements, exact contracts, proof structure, and CI record.
 
 ## Installation
 
-There is no official upstream release yet. An unofficial Bazel package is published on the [Rattle on Legs](https://rattle.onle.gs) registry by @papaonlegs: it mirrors `native/` at [`acd577c`](https://github.com/0xR3da/rattle-graph/commit/acd577cc65485dd3e147bf0ba997b043053de6f6) with a license and version overlay, exposing `@rattle_graph//:csr` (`degree` and `row_degree` only; it does not include the validated CSR or BFS proved at `29f4ce1`, and there is no native Dijkstra).
+The official [0.1.0 release](https://github.com/0xR3da/rattle-graph/releases/tag/v0.1.0) has one Bazel module, `rattle_graph`, with `native/` at [`b6f1af9`](https://github.com/0xR3da/rattle-graph/commit/b6f1af943c8ca418144cbb8c2a65c10f3d329dfb) and the license, but not the Python model. Its `@rattle_graph//:csr` includes the validated CSR and BFS.
 
-In your root `MODULE.bazel` (so only `rattle_graph` is fetched from `https://rattle.onle.gs`):
+In your root `MODULE.bazel`, take the archive directly from GitHub, so that no registry needs to have it:
 
 ```starlark
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_graph", version = "0.0.0-20261222")
+bazel_dep(name = "rattle_graph", version = "0.1.0")
 
-single_version_override(
+archive_override(
     module_name = "rattle_graph",
-    registry = "https://rattle.onle.gs",
+    integrity = "sha256-8240bdtJZPVpM/uoJXANBWX3CxPgHvUIbs2gkmCfKmM=",
+    strip_prefix = "rattle_graph-0.1.0",
+    urls = ["https://github.com/0xR3da/rattle-graph/releases/download/v0.1.0/rattle_graph-0.1.0.tar.gz"],
 )
 ```
 
-Depend on `@rattle_graph//:csr` in a `rattle_library` target (`deps = ["@rattle_graph//:csr"]`) and import `use csr::row_degree;` in Rattle source.
+Depend on `@rattle_graph//:csr` in a `rattle_library` target (`deps = ["@rattle_graph//:csr"]`) and import `use csr::{bfs_bounded, build_csr};` in Rattle source.
 
 Build with Bazel 9.3.1 (x86-64 Linux with AVX2) against a bootstrapped checkout of `anthropics/rattle` pinned at [`3237c14`](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56), passing `--define=checked=off` so Bazel checks the logic and library proofs:
 
@@ -90,7 +92,9 @@ bazel build \
   @rattle_graph//:csr
 ```
 
-This flow is verified by the standalone consumer at [`ci/consumer`](https://github.com/0xR3da/rattle-graph/tree/36d8cfb/ci/consumer) ([passing CI run](https://github.com/0xR3da/rattle-graph/actions/runs/51853531629)), which proves `@rattle_graph//:csr` and a downstream `#[total]` caller of `csr::row_degree` and passes its consumer tests. That check covers this mirror version, Rattle `3237c14`, and x86-64 Linux; building locally trusts your bootstrapped compiler and the mirror registry.
+[CI](https://github.com/0xR3da/rattle-graph/actions/runs/52076044347) passed for this exact archive. It ran the archive's own `check.sh`, and proved and tested a [separate module](https://github.com/0xR3da/rattle-graph/tree/b705996/ci/release/consumer) that calls `row_degree`, `build_csr`, `csr_row_degree`, and `bfs_bounded`. That module got the archive from a local registry, not from the URL above; Bazel rejects a download that doesn't match `integrity`. The check covers Rattle `3237c14` and x86-64 Linux; building locally trusts your bootstrapped compiler.
+
+**Older mirror:** `0.0.0-20261222` on the [Rattle on Legs](https://rattle.onle.gs) registry, published by @papaonlegs, is unofficial and isn't this release. It mirrors [`acd577c`](https://github.com/0xR3da/rattle-graph/commit/acd577cc65485dd3e147bf0ba997b043053de6f6) with `degree` and `row_degree` only, and was tested by [its own consumer](https://github.com/0xR3da/rattle-graph/tree/36d8cfb/ci/consumer) ([CI run](https://github.com/0xR3da/rattle-graph/actions/runs/51853531629)).
 
 ## Why Contracts Come First
 
@@ -131,15 +135,15 @@ Passing tests are evidence about the graphs tested, not a proof. See [what the c
 ## Planned Features and Roadmap
 
 - **Phase 0 (done):** Compressed sparse row (CSR) invariants, `dijkstra_sssp` and `topological_sort` contracts, edge-case catalog, Python reference model and checker for `dijkstra_sssp`, and proved native `degree` and `row_degree`.
-- **Phase 1 (in progress):** Proved native unweighted CSR (`Csr`, `build_csr`, `csr_row_degree`, `csr_row_targets`) and level-synchronous BFS (`bfs_into`, `bfs_bounded`, B1-B4 proofs) are checked at `29f4ce1`; remaining: `is_simple` and `is_symmetric` profiles, DFS, topological sort with cycle witnesses.
+- **Phase 1 (in progress):** Proved native unweighted CSR (`Csr`, `build_csr`, `csr_row_degree`, `csr_row_targets`) and level-synchronous BFS (`bfs_into`, `bfs_bounded`, B1-B4 proofs) are released in 0.1.0; remaining: `is_simple` and `is_symmetric` profiles, DFS, topological sort with cycle witnesses.
 - **Phase 2:** Weighted CSR and native Dijkstra, Bellman-Ford with negative-cycle witnesses, connected components, Tarjan/Kosaraju SCC.
 - **Phase 3:** Minimum spanning trees (Kruskal, Prim) and sparse CSR interoperability with [rattle-linalg](https://github.com/0xR3da/rattle-linalg).
 
 ## Review, Benchmarks, and CI
 
-- **Source checkout:** Clone to review the specs, run the Python reference model, or check the native proofs: `git clone https://github.com/0xR3da/rattle-graph.git`. To depend on the older `acd577c` mirror of `@rattle_graph//:csr` (`degree` and `row_degree` only) via Bazel, see [Installation](#installation).
+- **Source checkout:** Clone to review the specs, run the Python reference model, or check the native proofs: `git clone https://github.com/0xR3da/rattle-graph.git`. To depend on `@rattle_graph//:csr` via Bazel, use the release under [Installation](#installation).
 - **Benchmarks:** A stdlib Python reference baseline lives in [benchmarks/](benchmarks/README.md) (`python3 -m benchmarks.reference --size 256 --repeat 5`) for the existing `dijkstra_sssp` model and checker; native Rattle suites will track CSR build cost, runtime overhead, and proof-checking time on synthetic and road-like graphs once native benchmarks are added.
-- **Testing and CI:** A [GitHub Actions workflow](.github/workflows/test.yml) runs the Python tests, which cover the `dijkstra_sssp` cases in [examples/edge-cases.md](examples/edge-cases.md), compare the models with brute force on small graph families, and run static guards and an independent Python oracle for the unweighted CSR and BFS specification. That workflow doesn't build native code, which was checked at `29f4ce1` in [a separate CI job](https://github.com/0xR3da/rattle-graph/actions/runs/51862851260/job/160341635279).
+- **Testing and CI:** A [GitHub Actions workflow](.github/workflows/test.yml) runs the Python tests, which cover the `dijkstra_sssp` cases in [examples/edge-cases.md](examples/edge-cases.md), compare the models with brute force on small graph families, and run static guards and an independent Python oracle for the unweighted CSR and BFS specification. That workflow doesn't build native code. The 0.1.0 archive was checked in [a separate CI run](https://github.com/0xR3da/rattle-graph/actions/runs/52076044347).
 
 ## Contributing and License
 

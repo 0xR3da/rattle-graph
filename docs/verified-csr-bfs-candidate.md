@@ -1,6 +1,6 @@
 # Validated Unweighted CSR and Level-Synchronous BFS
 
-> **Status:** Proved, built, and tested in CI at [`29f4ce1`](https://github.com/0xR3da/rattle-graph/commit/29f4ce1533d46c6c49ce1dd26ad40f12ab7ce255). `native/check.sh` checked all proofs in `//:csr` and passed `//:csr_test` ([CI run](https://github.com/0xR3da/rattle-graph/actions/runs/51862851260/job/160341635279)) against `anthropics/rattle` at `3237c1496bb7566637d2bacf51c67d8c984d4e56` with Bazel 9.3.1. There is no upstream release yet, and the unofficial registry mirror still tracks the earlier `acd577c` (`degree` and `row_degree` only).
+> **Status:** Proved, built, and tested in CI at [`29f4ce1`](https://github.com/0xR3da/rattle-graph/commit/29f4ce1533d46c6c49ce1dd26ad40f12ab7ce255). `native/check.sh` checked all proofs in `//:csr` and passed `//:csr_test` ([CI run](https://github.com/0xR3da/rattle-graph/actions/runs/51862851260/job/160341635279)) against `anthropics/rattle` at `3237c1496bb7566637d2bacf51c67d8c984d4e56` with Bazel 9.3.1. The official [0.1.0 release](../README.md#installation) has the same code, specs, and proofs, and [its archive passed too](https://github.com/0xR3da/rattle-graph/actions/runs/52076044347).
 
 ## Checked Targets
 
@@ -51,7 +51,7 @@ To remain pure `core` (no heap allocator or queue uniqueness/pigeonhole proof bu
 ## Explicit Limits and Trust Base
 
 - **Unweighted graphs only (no native Dijkstra):** `//:csr` does not cover weighted CSR (property 5), `is_simple`, `is_symmetric`, weighted `dijkstra_sssp`, or `topological_sort`. Weighted `dijkstra_sssp` exists only as the unverified Python reference model in [reference/](../reference/).
-- **No upstream release yet:** No official release has been cut for `29f4ce1`; the unofficial Rattle on Legs Bazel mirror (`0.0.0-20261222`) mirrors `acd577c` (`degree` and `row_degree` only).
+- **Not in the older mirror:** The unofficial Rattle on Legs package `0.0.0-20261222` mirrors `acd577c` (`degree` and `row_degree` only). For validated CSR and BFS, use the official [0.1.0 release](../README.md#installation).
 - **Explicit bounded-slice limit:** `bfs_bounded` rejects graphs with `vertex_count > 64` or `source >= vertex_count` (including `vertex_count == 0`), and its postcondition constrains only the `0..vertex_count` prefix of each returned array; larger graphs must use caller-buffered `bfs_into`.
 - **Time complexity trade-off:** Level-synchronous BFS avoids heap allocation and queue-deduplication proofs at the cost of `O(D * (n + m))` work (`D < n` reachable diameter) rather than `O(n + m)` queue BFS.
 - **No deterministic witness tie-breaking:** `dist` is uniquely determined, whereas `pred` and `pred_edge` are constrained only to be valid shortest-path witnesses.

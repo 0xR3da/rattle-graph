@@ -1,12 +1,14 @@
 # First Native Milestone: CSR Rows, Validated CSR, and BFS
 
-> **Status:** Both Slice 1 (row degrees, first checked at [`5c9cf6d`](https://github.com/0xR3da/rattle-graph/commit/5c9cf6dd46e424ce1208070fc33bdfd16db56acf)) and Slice 2 (validated unweighted CSR and level-synchronous BFS with B1-B4 proofs, including bounded `MAX_BFS_VERTICES = 64`) in [native/](../native) are **proved, built, and tested** at [`29f4ce1`](https://github.com/0xR3da/rattle-graph/commit/29f4ce1533d46c6c49ce1dd26ad40f12ab7ce255). Detailed implementation and proof notes live in [docs/verified-csr-bfs-candidate.md](verified-csr-bfs-candidate.md). There is no upstream release yet, and there is no native weighted CSR or Dijkstra.
+> **Status:** Both Slice 1 (row degrees, first checked at [`5c9cf6d`](https://github.com/0xR3da/rattle-graph/commit/5c9cf6dd46e424ce1208070fc33bdfd16db56acf)) and Slice 2 (validated unweighted CSR and level-synchronous BFS with B1-B4 proofs, including bounded `MAX_BFS_VERTICES = 64`) in [native/](../native) are **proved, built, and tested** at [`29f4ce1`](https://github.com/0xR3da/rattle-graph/commit/29f4ce1533d46c6c49ce1dd26ad40f12ab7ce255). Detailed implementation and proof notes live in [docs/verified-csr-bfs-candidate.md](verified-csr-bfs-candidate.md). Both are in the official [0.1.0 release](../README.md#installation), whose archive passed the same check. There is no native weighted CSR or Dijkstra.
 
 | CI record | Value |
 | --- | --- |
 | Checked commit | `29f4ce1533d46c6c49ce1dd26ad40f12ab7ce255` |
 | Command | `native/check.sh` |
 | Result | [Passed](https://github.com/0xR3da/rattle-graph/actions/runs/51862851260/job/160341635279): `//:csr` proved and built, `//:csr_test` passed |
+| 0.1.0 archive | `rattle_graph-0.1.0.tar.gz`, SHA-256 `f36e346ddb4964f56933fba825700d0565f70b13e01ef5086ecda092609f2a63` ([passed](https://github.com/0xR3da/rattle-graph/actions/runs/52076044347): its own `check.sh`, and a separate module that depends on it) |
+| 0.1.0 source | [`b6f1af9`](https://github.com/0xR3da/rattle-graph/commit/b6f1af943c8ca418144cbb8c2a65c10f3d329dfb), where `native/` differs from `29f4ce1` only in the version in `MODULE.bazel` |
 | Earlier Slice 1 record | [`5c9cf6d`](https://github.com/0xR3da/rattle-graph/commit/5c9cf6dd46e424ce1208070fc33bdfd16db56acf), `native/check.sh` with `--jobs=2` ([passed](https://github.com/0xR3da/rattle-graph/actions/runs/51067910551/job/157680686089)) |
 | Rattle | `anthropics/rattle` at `3237c1496bb7566637d2bacf51c67d8c984d4e56`, with Bazel 9.3.1 |
 | Compiler | [Bootstrapped from source](https://github.com/0xR3da/rattle-graph/actions/runs/50955927716) at that Rattle commit |
