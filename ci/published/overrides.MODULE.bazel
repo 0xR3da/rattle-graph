@@ -1,0 +1,16 @@
+# The `archive_override` in each README's installation section, as it is there. check.sh adds both to the MODULE.bazel
+# of ci/release/consumer, which already has the same `bazel_dep` lines.
+
+archive_override(
+    module_name = "rattle_graph",
+    integrity = "sha256-8240bdtJZPVpM/uoJXANBWX3CxPgHvUIbs2gkmCfKmM=",
+    strip_prefix = "rattle_graph-0.1.0",
+    urls = ["https://github.com/0xR3da/rattle-graph/releases/download/v0.1.0/rattle_graph-0.1.0.tar.gz"],
+)
+
+archive_override(
+    module_name = "rattle_linalg",
+    integrity = "sha256-0rrL0/VOsrStUeg802MrpBDgxtkHov3sCl+mOGI42/E=",
+    strip_prefix = "rattle_linalg-0.1.0",
+    urls = ["https://github.com/0xR3da/rattle-linalg/releases/download/v0.1.0/rattle_linalg-0.1.0.tar.gz"],
+)
